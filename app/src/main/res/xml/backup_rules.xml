@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and lower. Only learner data (files/) is backed up. Shared prefs, which hold the encrypted API key, are not
+     included (the key can't be decrypted on another device). No <exclude> for them: lint flags an exclude outside every
+     include as FullBackupContent, which is fatal for release builds. -->
+<full-backup-content>
+    <include domain="file" path="." />
+</full-backup-content>

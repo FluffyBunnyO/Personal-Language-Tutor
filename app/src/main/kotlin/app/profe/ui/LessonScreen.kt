@@ -1,0 +1,256 @@
+package app.profe.ui
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.profe.core.ChatMessage
+import app.profe.core.Speaker
+import app.profe.profe
+import app.profe.speech.Tts
+import java.util.Locale
+import kotlin.math.abs
+import kotlinx.coroutines.delay
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LessonScreen(lessonId: String, onBack: () -> Unit, onFinished: (completed: Boolean) -> Unit) {
+    val context = LocalContext.current
+    val app = context.profe
+    val vm: LessonViewModel = viewModel(key = "lesson-$lessonId") { LessonViewModel(app, lessonId) }
+    val state by app.repo.state.collectAsStateWithLifecycle()
+    val lesson = state.lessons.firstOrNull { it.id == lessonId }
+    if (lesson == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Lesson not found") }
+        return
+    }
+    val settings = state.settings
+
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
+    val remaining = lesson.plannedMinutes * 60 - (now - lesson.startedAt) / 1000
+    val timeUp = remaining <= 0
+
+    // Read-aloud
+    val tts = remember { Tts(context) }
+    DisposableEffect(Unit) { onDispose { tts.shutdown() } }
+    tts.locale = Locale.forLanguageTag(Tts.localeTag(settings.dialect))
+    val autoSpeak = lesson.voiceMode || settings.autoSpeak
+    LaunchedEffect(vm.tutorReplies) {
+        if (vm.tutorReplies > 0 && autoSpeak) {
+            vm.messages.lastOrNull { it.speaker == Speaker.TUTOR }?.let { tts.speak(it.text, settings.speechRate) }
+        }
+    }
+
+    // Speech-to-text via the system recognizer (no microphone permission needed by this app).
+    var input by rememberSaveable { mutableStateOf("") }
+    val stt = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val heard = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!heard.isNullOrBlank()) {
+            if (lesson.voiceMode) vm.send(heard) else input = (input + " " + heard).trim()
+        }
+    }
+    fun listen() {
+        tts.stop()
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Tts.localeTag(settings.dialect))
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Habla en español…")
+        try { stt.launch(intent) } catch (e: ActivityNotFoundException) {
+            Toast.makeText(context, "No speech recognizer found on this phone", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    LaunchedEffect(vm.outcome) { vm.outcome?.let { onFinished(it == LessonOutcome.COMPLETED) } }
+
+    val visible = vm.messages.filter { !it.hidden }
+    val listState = rememberLazyListState()
+    LaunchedEffect(visible.size, vm.streaming?.length, vm.error) {
+        val count = listState.layoutInfo.totalItemsCount
+        if (count > 0) listState.animateScrollToItem(count - 1)
+    }
+
+    Column(Modifier.fillMaxSize().imePadding()) {
+        TopAppBar(
+            title = {
+                Column {
+                    Text(lesson.topic, maxLines = 1, style = MaterialTheme.typography.titleMedium)
+                    val mm = abs(remaining) / 60
+                    val ss = abs(remaining) % 60
+                    Text(
+                        if (timeUp) "⏰ +%d:%02d".format(mm, ss) else "⏱ %d:%02d left".format(mm, ss),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (timeUp) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            actions = {
+                TextButton(onClick = { tts.stop(); vm.finish() }, enabled = !vm.finishing) {
+                    Text("Terminar", fontWeight = if (timeUp) FontWeight.Bold else FontWeight.Normal)
+                }
+            },
+            windowInsets = WindowInsets(0, 0, 0, 0),
+        )
+        if (vm.finishing) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("Writing your lesson notes…", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(visible) { m -> Bubble(m, onSpeak = { tts.speak(m.text, settings.speechRate) }) }
+            vm.streaming?.let { s ->
+                item { Bubble(ChatMessage(Speaker.TUTOR, s.ifEmpty { "…" }, 0), onSpeak = null) }
+            }
+            vm.error?.let { e ->
+                item {
+                    Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(e)
+                            if (!vm.finishing) {
+                                Row {
+                                    TextButton(onClick = { vm.retry() }) { Text("Retry reply") }
+                                    TextButton(onClick = { vm.finish() }) { Text("Retry finishing") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (timeUp && !vm.finishing) {
+                item {
+                    OutlinedButton(onClick = { tts.stop(); vm.finish() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("⏰ ¡Tiempo! Terminar y guardar progreso")
+                    }
+                }
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = { listen() }, enabled = !vm.busy && !vm.finishing) { Text("🎤", fontSize = 22.sp) }
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text(if (lesson.voiceMode) "Tap 🎤 to speak, or type" else "Escribe en español…") },
+                maxLines = 5,
+            )
+            Spacer(Modifier.size(6.dp))
+            FilledIconButton(
+                onClick = { vm.send(input); input = "" },
+                enabled = input.isNotBlank() && !vm.busy && !vm.finishing,
+            ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+        }
+    }
+}
+
+@Composable
+private fun Bubble(m: ChatMessage, onSpeak: (() -> Unit)?) {
+    val mine = m.speaker == Speaker.STUDENT
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+        Surface(
+            color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(
+                topStart = 16.dp, topEnd = 16.dp,
+                bottomStart = if (mine) 16.dp else 4.dp, bottomEnd = if (mine) 4.dp else 16.dp,
+            ),
+            modifier = Modifier.widthIn(max = 320.dp),
+        ) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                if (mine) {
+                    Text(m.text)
+                } else {
+                    SelectionContainer {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            m.text.split("\n").filter { it.isNotBlank() }.forEach { line ->
+                                val t = line.trim()
+                                if (t.startsWith("✏️") || t.startsWith("💡")) {
+                                    Text(
+                                        markdown(t),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier
+                                            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                } else {
+                                    Text(markdown(t))
+                                }
+                            }
+                        }
+                    }
+                    if (onSpeak != null) {
+                        Text(
+                            "🔊",
+                            modifier = Modifier.align(Alignment.End).padding(top = 2.dp)
+                                .clickable(onClick = onSpeak),
+                            fontSize = 16.sp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

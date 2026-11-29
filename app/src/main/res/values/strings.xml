@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">Profe</string>
+    <string name="widget_name">Profe streak</string>
+    <string name="widget_description">Your Spanish streak, today\'s status and a word of the day</string>
+    <string name="channel_reminders">Daily lesson reminders</string>
+</resources>

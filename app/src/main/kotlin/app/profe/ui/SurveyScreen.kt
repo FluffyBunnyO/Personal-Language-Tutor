@@ -1,0 +1,121 @@
+package app.profe.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import app.profe.core.Prompts
+import app.profe.profe
+import kotlinx.coroutines.launch
+
+private val defaultTopics = listOf(
+    "Mi día a día", "Viajes y planes", "Comida y restaurantes", "Trabajo y tecnología", "Series, cine y música",
+)
+private const val OTHER = "__other__"
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SurveyScreen(onBack: () -> Unit, onStarted: (String) -> Unit) {
+    val app = LocalContext.current.profe
+    val state = app.repo.state.value
+    val scope = rememberCoroutineScope()
+    val times = listOf(5, 10, 15, 20, 30)
+    var minutes by rememberSaveable { mutableIntStateOf(times.minByOrNull { kotlin.math.abs(it - state.settings.dailyGoalMinutes) } ?: 10) }
+    val suggestions = state.profile.suggestedTopics.ifEmpty { defaultTopics }.take(4)
+    var topic by rememberSaveable { mutableStateOf<String?>(null) }
+    var other by rememberSaveable { mutableStateOf("") }
+    var voice by rememberSaveable { mutableStateOf(false) }
+    var starting by remember { mutableStateOf(false) }
+
+    val chosenTopic = when (topic) {
+        null -> null
+        OTHER -> other.trim().takeIf { it.isNotEmpty() }
+        else -> topic
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text("Nueva lección") },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            windowInsets = WindowInsets(0, 0, 0, 0),
+        )
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("¿Cuánto tiempo tienes?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                times.forEach { t ->
+                    FilterChip(selected = minutes == t, onClick = { minutes = t }, label = { Text("$t min") })
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("¿De qué quieres hablar?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                suggestions.forEach { s -> FilterChip(selected = topic == s, onClick = { topic = s }, label = { Text(s) }) }
+                FilterChip(selected = topic == Prompts.SURPRISE_TOPIC, onClick = { topic = Prompts.SURPRISE_TOPIC },
+                    label = { Text("🤷 No sé, sorpréndeme") })
+                FilterChip(selected = topic == OTHER, onClick = { topic = OTHER }, label = { Text("✍️ Otro…") })
+            }
+            if (topic == OTHER) {
+                OutlinedTextField(
+                    value = other, onValueChange = { other = it },
+                    label = { Text("Topic, situation, or grammar point") },
+                    placeholder = { Text("e.g. a job interview, subjunctive, my trip to Mexico") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("🎙️ Modo voz", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Speak your answers; Profe reads replies aloud.", style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = voice, onCheckedChange = { voice = it })
+            }
+        }
+        Button(
+            onClick = {
+                val t = chosenTopic ?: return@Button
+                starting = true
+                scope.launch { onStarted(app.repo.startLesson(minutes, t, voice).id) }
+            },
+            enabled = chosenTopic != null && !starting,
+            modifier = Modifier.fillMaxWidth().padding(16.dp).height(56.dp),
+        ) { Text("¡Vamos!", style = MaterialTheme.typography.titleMedium) }
+    }
+}
