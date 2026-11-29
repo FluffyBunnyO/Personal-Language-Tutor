@@ -48,6 +48,17 @@ data class LessonReport(
     val encouragement: String = "",
 )
 
+/** Tap-a-word dictionary entry. */
+@Serializable
+data class WordInfo(
+    val word: String,
+    val lemma: String = "",
+    val partOfSpeech: String = "",
+    val translation: String,
+    val explanation: String = "",
+    val example: String = "",
+)
+
 @Serializable
 data class LessonRecord(
     val id: String,

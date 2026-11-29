@@ -45,6 +45,9 @@ class LessonViewModel(private val app: ProfeApp, val lessonId: String) : ViewMod
 
     private var job: Job? = null
 
+    /** Tap-a-word popup state; lookups are billed to this lesson. */
+    val lookup = WordLookup(app, lessonId, viewModelScope)
+
     val lesson: LessonRecord? get() = repo.state.value.lessons.firstOrNull { it.id == lessonId }
 
     /**

@@ -1,0 +1,87 @@
+package app.profe.core
+
+/**
+ * The tutor wraps every non-Spanish stretch (explanations, glosses, correction reasons) in <exp>…</exp>.
+ * This parses that markup for display and for text-to-speech (Spanish voice vs explanation-language voice).
+ */
+object TutorText {
+    data class Segment(val text: String, val explanation: Boolean)
+
+    private const val OPEN = "<exp>"
+    private const val CLOSE = "</exp>"
+    /** A tag cut off mid-stream, e.g. "...hola <ex" or "...</e". */
+    private val partialTag = Regex("</?e?x?p?$")
+
+    /** Splits text into Spanish / explanation segments. Tolerates unclosed and stray tags (and partial tags while streaming). */
+    fun segments(raw: String): List<Segment> {
+        val text = raw.replace(partialTag, "")
+        val out = mutableListOf<Segment>()
+        var i = 0
+        var inExp = false
+        while (i < text.length) {
+            val tag = if (inExp) CLOSE else OPEN
+            val other = if (inExp) OPEN else CLOSE
+            val next = text.indexOf(tag, i, ignoreCase = true)
+            val stray = text.indexOf(other, i, ignoreCase = true)
+            // Drop a stray tag of the wrong kind (e.g. "</exp>" with no opener).
+            if (stray >= 0 && (next < 0 || stray < next)) {
+                if (stray > i) out += Segment(text.substring(i, stray), inExp)
+                i = stray + other.length
+                continue
+            }
+            val end = if (next < 0) text.length else next
+            if (end > i) out += Segment(text.substring(i, end), inExp)
+            if (next < 0) break
+            i = next + tag.length
+            inExp = !inExp
+        }
+        // Merge neighbours of the same kind.
+        return out.fold(mutableListOf()) { acc, s ->
+            val last = acc.lastOrNull()
+            if (last != null && last.explanation == s.explanation) acc[acc.lastIndex] = last.copy(text = last.text + s.text)
+            else acc += s
+            acc
+        }
+    }
+
+    /** Text without the language tags. */
+    fun plain(raw: String): String = segments(raw).joinToString("") { it.text }
+
+    /** Segments cleaned for text-to-speech, blank ones dropped. */
+    fun speech(raw: String): List<Segment> =
+        segments(raw).map { it.copy(text = cleanForSpeech(it.text)) }.filter { it.text.any(Char::isLetterOrDigit) }
+
+    /** Removes symbols TTS engines read out loud ("paréntesis", "punto punto punto", emoji names...). */
+    fun cleanForSpeech(s: String): String = s
+        .replace("**", "").replace("__", "")
+        .replace(Regex("\\.{2,}|…"), ", ")
+        .replace(Regex("\\s+[—–-]\\s+|\\s*[—–]\\s*"), ", ")
+        .replace(Regex("[()\\[\\]{}]"), ", ")
+        .replace(Regex("[\"“”«»‹›*_#~`|<>^=+\\\\]"), "")
+        .replace("/", " ")
+        .replace(Regex("[\\p{So}\\p{Sk}\\p{Cs}\\uFE0F\\u200D]"), "")
+        .replace(Regex("\\s+([,.!?;:])"), "$1")
+        .replace(Regex(",\\s*(?=[,.!?;:])"), "")
+        .replace(Regex("([¿¡])[,\\s]+"), "$1")
+        .replace(Regex("\\s{2,}"), " ")
+        .trim()
+        .trim(',', ' ')
+
+    private fun isWordChar(c: Char) = c.isLetter() || c == '\'' || c == '’'
+
+    /** The word around [offset] in [text] (letters incl. accents/ñ), or null if the tap wasn't on a word. */
+    fun wordAt(text: String, offset: Int): IntRange? {
+        if (text.isEmpty()) return null
+        var i = offset.coerceIn(0, text.length)
+        if (i == text.length || !isWordChar(text[i])) {
+            if (i > 0 && isWordChar(text[i - 1])) i-- else return null
+        }
+        var s = i
+        while (s > 0 && isWordChar(text[s - 1])) s--
+        var e = i
+        while (e < text.lastIndex && isWordChar(text[e + 1])) e++
+        while (s <= e && !text[s].isLetter()) s++
+        while (e >= s && !text[e].isLetter()) e--
+        return if (s <= e) s..e else null
+    }
+}

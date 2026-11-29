@@ -46,5 +46,8 @@ class LiveApiTest {
         val (report, usage) = client.report(model, state, lesson, history)
         println("REPORT: $report\nUSAGE: $usage")
         assertTrue(Stats.levelValue(report.estimatedLevel) != null)
+        val (info, lu) = client.lookup(model, "madrugar", "¿Te gusta madrugar los fines de semana?", "English", "Mexican")
+        println("LOOKUP: $info\nUSAGE: $lu")
+        assertTrue(info.translation.isNotBlank())
     }
 }

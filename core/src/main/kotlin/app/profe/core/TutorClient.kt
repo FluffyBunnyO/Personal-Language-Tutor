@@ -138,9 +138,7 @@ class TutorClient(private val apiKey: () -> String?) {
                     .effort(OutputConfig.Effort.MEDIUM)
                     .format(
                         JsonOutputFormat.builder()
-                            .schema(JsonOutputFormat.Schema.builder().apply {
-                                Prompts.reportSchema().forEach { (k, v) -> putAdditionalProperty(k, JsonValue.from(v)) }
-                            }.build())
+                            .schema(schemaOf(Prompts.reportSchema()))
                             .build()
                     )
                     .build()
@@ -159,6 +157,33 @@ class TutorClient(private val apiKey: () -> String?) {
         }
         report to msg.usage().toTokenUsage()
     }
+
+    /** Tap-a-word lookup: a short structured answer at low effort. */
+    fun lookup(model: String, word: String, sentence: String, explanationLanguage: String, dialect: String): Pair<WordInfo, TokenUsage> = guarded {
+        val params = MessageCreateParams.builder()
+            .model(model)
+            .maxTokens(2000L)
+            .system(Prompts.LOOKUP_SYSTEM)
+            .outputConfig(
+                OutputConfig.builder()
+                    .effort(OutputConfig.Effort.LOW)
+                    .format(JsonOutputFormat.builder().schema(schemaOf(Prompts.lookupSchema())).build())
+                    .build()
+            )
+            .addUserMessage(Prompts.lookupRequest(word, sentence, explanationLanguage, dialect))
+            .withFallback(model)
+            .build()
+        val msg = client().messages().create(params)
+        val info = try {
+            json.decodeFromString(WordInfo.serializer(), msg.text())
+        } catch (e: Exception) {
+            throw TutorException("Couldn't look that word up. Try again.", e)
+        }
+        info to msg.usage().toTokenUsage()
+    }
+
+    private fun schemaOf(map: Map<String, Any>): JsonOutputFormat.Schema =
+        JsonOutputFormat.Schema.builder().apply { map.forEach { (k, v) -> putAdditionalProperty(k, JsonValue.from(v)) } }.build()
 
     /** Cheap check that the key works (listing models costs nothing). Returns null when OK, else an error message. */
     fun checkKey(): String? = try {

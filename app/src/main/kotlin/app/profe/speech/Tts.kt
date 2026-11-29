@@ -2,14 +2,20 @@ package app.profe.speech
 
 import android.content.Context
 import android.speech.tts.TextToSpeech
+import app.profe.core.TutorText
 import java.util.Locale
 
-/** Reads tutor messages aloud with a Spanish voice matching the chosen dialect. */
+/**
+ * Reads tutor messages aloud. Spanish parts use a Spanish voice matching the chosen dialect;
+ * parts the tutor tagged as explanation (<exp>…</exp>) use a voice for the explanation language.
+ * Symbols like "(", "…" or emoji are stripped so they aren't read out.
+ */
 class Tts(context: Context) : TextToSpeech.OnInitListener {
     private val tts = TextToSpeech(context.applicationContext, this)
     private var ready = false
     private var pending: Pair<String, Float>? = null
     var locale: Locale = Locale.forLanguageTag("es-MX")
+    var explanationLocale: Locale = Locale.US
 
     override fun onInit(status: Int) {
         ready = status == TextToSpeech.SUCCESS
@@ -19,12 +25,19 @@ class Tts(context: Context) : TextToSpeech.OnInitListener {
 
     fun speak(text: String, rate: Float) {
         if (!ready) { pending = text to rate; return }
-        val result = tts.setLanguage(locale)
-        if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-            tts.setLanguage(Locale.forLanguageTag("es"))
-        }
         tts.setSpeechRate(rate)
-        tts.speak(clean(text), TextToSpeech.QUEUE_FLUSH, null, "profe-${text.hashCode()}")
+        TutorText.speech(text).forEachIndexed { i, seg ->
+            // The language is captured per utterance, so switching between queued parts is safe.
+            setLanguage(if (seg.explanation) explanationLocale else locale)
+            tts.speak(seg.text, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "profe-$i-${seg.text.hashCode()}")
+        }
+    }
+
+    private fun setLanguage(l: Locale) {
+        val r = tts.setLanguage(l)
+        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+            tts.setLanguage(Locale.forLanguageTag(l.language))
+        }
     }
 
     fun stop() { if (ready) tts.stop() }
@@ -39,12 +52,15 @@ class Tts(context: Context) : TextToSpeech.OnInitListener {
             else -> "es-MX"
         }
 
-        fun clean(text: String) = text
-            .replace("**", "")
-            .replace("✏️", "")
-            .replace("💡", "")
-            .replace(" — ", ". ")
-            .replace(Regex("[\\p{So}\\p{Cn}]"), "")
-            .trim()
+        /** Voice for the explanation language setting, e.g. "English" → en-US, "French" → fr. */
+        fun explanationLocale(language: String): Locale {
+            val l = language.trim()
+            if (l.isEmpty() || l.contains("english", true)) return Locale.US
+            if (l.contains("spanish", true)) return Locale.forLanguageTag("es")
+            return Locale.getAvailableLocales()
+                .firstOrNull { it.getDisplayLanguage(Locale.ENGLISH).equals(l, ignoreCase = true) }
+                ?.let { Locale.forLanguageTag(it.language) }
+                ?: Locale.US
+        }
     }
 }

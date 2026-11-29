@@ -23,6 +23,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +36,8 @@ import app.profe.core.LessonRecord
 import app.profe.core.LessonStatus
 import app.profe.core.Speaker
 import app.profe.profe
+import app.profe.speech.Tts
+import java.util.Locale
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -105,7 +109,15 @@ fun LessonDetailScreen(lessonId: String, onBack: () -> Unit) {
     val app = LocalContext.current.profe
     val state by app.repo.state.collectAsStateWithLifecycle()
     val lesson = state.lessons.firstOrNull { it.id == lessonId }
+    val context = LocalContext.current
     val transcript = remember(lessonId) { app.repo.transcript(lessonId).filter { !it.hidden } }
+    val scope = rememberCoroutineScope()
+    val lookup = remember(lessonId) { WordLookup(app, lessonId, scope) }
+    val tts = remember { Tts(context) }
+    DisposableEffect(Unit) { onDispose { tts.shutdown() } }
+    tts.locale = Locale.forLanguageTag(Tts.localeTag(state.settings.dialect))
+    tts.explanationLocale = Tts.explanationLocale(state.settings.explanationLanguage)
+    WordLookupDialog(lookup, onSpeak = { tts.speak(it, state.settings.speechRate) })
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(lesson?.topic ?: "Lesson", maxLines = 1) },
@@ -130,7 +142,11 @@ fun LessonDetailScreen(lessonId: String, onBack: () -> Unit) {
                         (if (m.speaker == Speaker.TUTOR) "Profe: " else "Tú: "),
                         fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall,
                     )
-                    Text(markdown(m.text), modifier = Modifier.padding(bottom = 8.dp))
+                    if (m.speaker == Speaker.TUTOR) {
+                        Column(Modifier.padding(bottom = 8.dp)) { TutorMessageText(m, lookup) }
+                    } else {
+                        Text(m.text, modifier = Modifier.padding(bottom = 8.dp))
+                    }
                 }
                 if (transcript.isEmpty()) Text("No messages.")
             }

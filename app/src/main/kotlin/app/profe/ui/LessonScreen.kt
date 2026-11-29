@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -54,12 +53,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.profe.core.ChatMessage
 import app.profe.core.Speaker
+import app.profe.core.TutorText
 import app.profe.profe
 import app.profe.speech.Tts
 import java.util.Locale
@@ -89,6 +90,7 @@ fun LessonScreen(lessonId: String, onBack: () -> Unit, onFinished: (completed: B
     val tts = remember { Tts(context) }
     DisposableEffect(Unit) { onDispose { tts.shutdown() } }
     tts.locale = Locale.forLanguageTag(Tts.localeTag(settings.dialect))
+    tts.explanationLocale = Tts.explanationLocale(settings.explanationLanguage)
     val autoSpeak = lesson.voiceMode || settings.autoSpeak
     LaunchedEffect(vm.tutorReplies) {
         if (vm.tutorReplies > 0 && autoSpeak) {
@@ -157,9 +159,18 @@ fun LessonScreen(lessonId: String, onBack: () -> Unit, onFinished: (completed: B
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(visible) { m -> Bubble(m, onSpeak = { tts.speak(m.text, settings.speechRate) }) }
+            item {
+                Text(
+                    "Tap any Spanish word for its meaning",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+            }
+            items(visible) { m -> Bubble(m, onSpeak = { tts.speak(m.text, settings.speechRate) }, lookup = vm.lookup) }
             vm.streaming?.let { s ->
-                item { Bubble(ChatMessage(Speaker.TUTOR, s.ifEmpty { "…" }, 0), onSpeak = null) }
+                item { Bubble(ChatMessage(Speaker.TUTOR, s.ifEmpty { "…" }, 0), onSpeak = null, lookup = null) }
             }
             vm.error?.let { e ->
                 item {
@@ -185,6 +196,8 @@ fun LessonScreen(lessonId: String, onBack: () -> Unit, onFinished: (completed: B
             }
         }
 
+        WordLookupDialog(vm.lookup, onSpeak = { tts.speak(it, settings.speechRate) })
+
         Row(
             Modifier.fillMaxWidth().padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -207,7 +220,7 @@ fun LessonScreen(lessonId: String, onBack: () -> Unit, onFinished: (completed: B
 }
 
 @Composable
-private fun Bubble(m: ChatMessage, onSpeak: (() -> Unit)?) {
+private fun Bubble(m: ChatMessage, onSpeak: (() -> Unit)?, lookup: WordLookup?) {
     val mine = m.speaker == Speaker.STUDENT
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Surface(
@@ -222,25 +235,7 @@ private fun Bubble(m: ChatMessage, onSpeak: (() -> Unit)?) {
                 if (mine) {
                     Text(m.text)
                 } else {
-                    SelectionContainer {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            m.text.split("\n").filter { it.isNotBlank() }.forEach { line ->
-                                val t = line.trim()
-                                if (t.startsWith("✏️") || t.startsWith("💡")) {
-                                    Text(
-                                        markdown(t),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier
-                                            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(8.dp))
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    )
-                                } else {
-                                    Text(markdown(t))
-                                }
-                            }
-                        }
-                    }
+                    TutorMessageText(m, lookup)
                     if (onSpeak != null) {
                         Text(
                             "🔊",
@@ -250,6 +245,36 @@ private fun Bubble(m: ChatMessage, onSpeak: (() -> Unit)?) {
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Tutor message lines: corrections highlighted, explanation parts in italics, words tappable when [lookup] is set. */
+@Composable
+fun TutorMessageText(m: ChatMessage, lookup: WordLookup?) {
+    val expColor = MaterialTheme.colorScheme.tertiary
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        m.text.split("\n").filter { it.isNotBlank() }.forEachIndexed { idx, line ->
+            val t = line.trim()
+            val annotated = tutorLine(t, expColor)
+            val highlight = lookup?.target?.takeIf { it.messageAt == m.at && it.line == idx }?.range
+            val onWord: ((String, IntRange) -> Unit)? = lookup?.let { lk ->
+                { word, range -> lk.open(WordLookup.Target(word, TutorText.plain(t), m.at, idx, range)) }
+            }
+            if (t.startsWith("✏️") || t.startsWith("💡")) {
+                TappableText(
+                    annotated,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier
+                        .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    highlight = highlight,
+                    onWord = onWord,
+                )
+            } else {
+                TappableText(annotated, highlight = highlight, onWord = onWord)
             }
         }
     }

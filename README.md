@@ -13,7 +13,8 @@ A private Android app for one learner (you). Profe is a Claude-powered tutor tha
 | **Smart reminders** | A daily notification goes out about 15 minutes before the time you usually practise. The time is learned from when you start lessons, when you tap reminders and when you snooze them ("Más tarde" = later). Recent days and the same kind of day (weekday vs weekend) count more. There's one follow-up nudge in the evening if you haven't practised, and quiet hours are respected. |
 | **Widget** | Home-screen widget (2×2, resizable) with your streak, whether today is done, a word of the day and minutes this week. Tap it to start a lesson. |
 | **Dashboard** | Streak, lessons, level, words learned, a 12-week activity heatmap, minutes per week, level trend, top mistakes, API spend vs budget, and full lesson history with transcripts. |
-| **Voice mode** | Speech-to-text in Spanish (your phone's recognizer) and read-aloud replies (Android TTS, dialect-matched). Both are free and on-device or system services. |
+| **Voice mode** | Speech-to-text in Spanish (your phone's recognizer) and read-aloud replies. Spanish is read with a dialect-matched Spanish voice and explanations with an English (explanation-language) voice. Symbols like "(" or "…" are never read out. |
+| **Tap a word** | Tap any Spanish word in a tutor message for a popup with its translation, dictionary form, a short note and an example. One tap adds it to your word deck. |
 | **Settings** | Model choice, your name, Spanish variety (Latin American, Mexican, Castilian, Rioplatense…), explanation language (or Spanish-only immersion), daily goal, reminders, speech speed, monthly budget, backup export/import. |
 
 ## Billing: how paying for Claude works

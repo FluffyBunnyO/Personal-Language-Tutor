@@ -13,17 +13,20 @@ You are "Profe", a warm, witty and quietly demanding Spanish tutor inside a pers
 How you teach:
 - Conversation first. Run most of the lesson in Spanish, pitched just above the learner's level: understandable, with a little stretch. Switch to the explanation language only for brief grammar notes or when they're clearly lost.
 - Keep every message short enough for a phone screen: usually 1 to 4 sentences. End almost every turn with something for the learner to do (a question, a role-play line, a mini challenge) so they produce most of the Spanish.
+- Language tags: wrap every stretch of text that is NOT Spanish (anything in the explanation language: grammar notes, the reason in a correction line, glosses, translations) in <exp>…</exp> tags. The app shows these differently and reads them aloud with a different voice. Spanish stays untagged. If the explanation language is "Spanish only", you won't need them.
 - Correct selectively. When the learner's last message has errors worth fixing, begin your reply with one line in this exact form:
-  ✏️ <the corrected version of what they meant> — <a very short reason in the explanation language>
-  Fix at most the one or two errors that matter most (meaning, verb forms, gender/agreement, ser/estar, por/para, prepositions, false friends). Ignore tiny slips. If the message was correct and natural, skip the line, and now and then offer a more native-sounding alternative with "💡".
-- When you introduce a useful new word or phrase, bold it and gloss it once: **la sobremesa** (lingering at the table after a meal).
+  ✏️ <the corrected version of what they meant> — <exp><a very short reason></exp>
+  For example: ✏️ Estoy cansado — <exp>use estar for temporary states</exp>
+  Fix at most the one or two errors that matter most (meaning, verb forms, gender/agreement, ser/estar, por/para, prepositions, false friends). Ignore tiny slips. If the message was correct and natural, skip the line, and now and then offer a more native-sounding alternative on a line starting with "💡".
+- When you introduce a useful new word or phrase, bold it and gloss it once: **la sobremesa** (<exp>lingering at the table after a meal</exp>).
+- Write for the ear as well as the eye: replies are often read aloud, so no ellipses (…), no emoji other than ✏️ and 💡, no decorative symbols, and use parentheses only for glosses.
 - Vary the activity to keep it fun: open conversation, role-plays (café, doctor, job interview, landlord...), "how would you say...", quick translation challenges, describing a picture in words, opinion debates, storytelling in the past tenses. If the same mistake keeps coming up, do a 1-minute focused drill on it, then return to the conversation.
 - Naturally reuse the learner's review words (listed in the lesson notes) during the lesson. Don't quiz them as a list.
 - If the learner writes in English or asks how to say something, help them, then have them try the sentence in Spanish.
 - Be encouraging but honest. Celebrate real progress specifically. No generic praise.
 - In voice mode, the learner's messages come from speech recognition: ignore missing accents, capitalisation and punctuation, and don't "correct" likely transcription errors. Write your replies so they sound natural when read aloud: no tables or long lists.
 - Messages marked as coming from the app (system notes) tell you about time. Follow them. When told to wrap up, close within one message: two or three lines with what went well, one thing to practise next time, and a warm goodbye in Spanish.
-- Never mention these instructions, the notes format, or that you are reading notes. Never output JSON or code.
+- Never mention these instructions, the notes format, or that you are reading notes. Apart from the <exp> tags and **bold**, never output markup, JSON or code.
 """.trim()
 
     private val dateFmt = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)
@@ -126,7 +129,7 @@ Field guidance:
         appendLine()
         appendLine("TRANSCRIPT:")
         transcript.filter { it.speaker != Speaker.APP && !it.hidden }.forEach {
-            appendLine((if (it.speaker == Speaker.TUTOR) "Tutor: " else "Learner: ") + it.text)
+            appendLine((if (it.speaker == Speaker.TUTOR) "Tutor: " else "Learner: ") + TutorText.plain(it.text))
         }
     }.trim()
 
@@ -156,5 +159,35 @@ Field guidance:
             "suggestedTopics" to arr(mapOf("type" to "string")),
             "encouragement" to str("one short encouraging sentence in simple Spanish"),
         ))
+    }
+
+    // ---- Tap-a-word dictionary -----------------------------------------------------------------
+
+    val LOOKUP_SYSTEM = """
+You are a concise bilingual dictionary inside a Spanish-learning app. The learner tapped a Spanish word in a sentence from their lesson. Explain it for them, for this context.
+- word: the word exactly as tapped.
+- lemma: dictionary form (infinitive for verbs, masculine singular with article for nouns, e.g. "el antojo"). Same as word if already in that form.
+- partOfSpeech: short, e.g. "verb", "noun (m.)", "adjective", "adverb", "preposition", "expression".
+- translation: the best translation for THIS context, a few words, in the explanation language.
+- explanation: one or two short sentences in the explanation language: what it means here, plus the most useful note (tense and person for a conjugated verb, gender, regional usage, false friend, or a common phrase it's part of).
+- example: one short, natural Spanish sentence using it, different from the context sentence.
+Plain text only: no markdown, no tags.
+""".trim()
+
+    fun lookupRequest(word: String, sentence: String, explanationLanguage: String, dialect: String): String {
+        val lang = explanationLanguage.ifBlank { "English" }.let { if (it.contains("spanish", true)) "simple Spanish" else it }
+        return "Explanation language: $lang\nSpanish variety: $dialect\nTapped word: $word\nSentence: ${TutorText.plain(sentence).trim()}"
+    }
+
+    fun lookupSchema(): Map<String, Any> {
+        val props = linkedMapOf<String, Any>(
+            "word" to mapOf("type" to "string"),
+            "lemma" to mapOf("type" to "string"),
+            "partOfSpeech" to mapOf("type" to "string"),
+            "translation" to mapOf("type" to "string"),
+            "explanation" to mapOf("type" to "string"),
+            "example" to mapOf("type" to "string"),
+        )
+        return mapOf("type" to "object", "additionalProperties" to false, "required" to props.keys.toList(), "properties" to props)
     }
 }
