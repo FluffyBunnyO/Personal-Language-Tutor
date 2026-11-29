@@ -344,7 +344,7 @@ private fun CourseDialog(initial: Course, existing: List<String>, onDismiss: () 
         confirmButton = {
             TextButton(
                 enabled = chosen.isNotBlank() && (!adding || chosen !in existing),
-                onClick = { onSave(if (adding) Course(chosen, variety, level) else initial.copy(variety = variety)) },
+                onClick = { onSave(if (adding) Course(chosen, variety, level, guided = level == "Beginner") else initial.copy(variety = variety)) },
             ) { Text(if (adding) "Add" else "Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

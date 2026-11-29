@@ -78,6 +78,8 @@ data class LessonRecord(
     /** Defaults to Spanish only so data from before multi-language support decodes correctly. */
     val language: String = "Spanish",
     val voiceMode: Boolean = false,
+    /** Guided beginner mode: the tutor asks multiple-choice questions instead of open conversation. */
+    val guided: Boolean = false,
     val status: LessonStatus = LessonStatus.IN_PROGRESS,
     val report: LessonReport? = null,
     val usage: TokenUsage = TokenUsage(),
@@ -153,6 +155,8 @@ data class Course(
     val variety: String = "",
     /** Self-reported at setup; guides the first lesson. */
     val startingLevel: String = "",
+    /** Last lesson style chosen for this language (guided multiple-choice vs conversation). */
+    val guided: Boolean = false,
 )
 
 @Serializable

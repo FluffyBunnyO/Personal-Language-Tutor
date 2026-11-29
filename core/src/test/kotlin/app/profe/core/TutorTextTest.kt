@@ -51,4 +51,23 @@ class TutorTextTest {
         assertNull(TutorText.wordAt("", 0))
         assertEquals("猫", "我的猫很可爱".substring(TutorText.wordAt("我的猫很可爱", 2)!!))
     }
+
+    @Test fun parsesGuidedChoices() {
+        val msg = "<exp>Great! Now, how do you say \"cat\"?</exp>\n<opt>el perro</opt>\n<opt correct>el gato</opt>\n<opt><exp>I'm a cat</exp></opt>"
+        assertEquals(
+            listOf(TutorText.Choice("el perro", false), TutorText.Choice("el gato", true), TutorText.Choice("I'm a cat", false)),
+            TutorText.choices(msg),
+        )
+        assertEquals("<exp>Great! Now, how do you say \"cat\"?</exp>", TutorText.body(msg))
+        assertEquals("Great! Now, how do you say \"cat\"?", TutorText.plain(msg))
+        // speech never reads the options
+        assertEquals(listOf(seg("Great! Now, how do you say cat?", true)), TutorText.speech(msg))
+    }
+
+    @Test fun hidesOptionsWhileStreaming() {
+        assertEquals("¿Qué es?", TutorText.plain("¿Qué es?\n<opt>el ga"))
+        assertEquals("¿Qué es?", TutorText.plain("¿Qué es?\n<op"))
+        assertEquals("¿Qué es?", TutorText.plain("¿Qué es?\n<opt correct>el gato</opt>\n<opt>el pe"))
+        assertEquals(emptyList(), TutorText.choices("Hola, ¿qué tal?"))
+    }
 }

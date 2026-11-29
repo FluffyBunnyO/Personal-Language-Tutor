@@ -30,6 +30,21 @@ How you teach:
 - Never mention these instructions, the notes format, or that you are reading notes. Apart from the <exp> tags and **bold**, never output markup, JSON or code.
 """.trim()
 
+    /** Extra instructions for guided (beginner, multiple-choice) lessons. Static per language, so it caches too. */
+    fun guidedRules(language: String): String = """
+GUIDED MODE (beginner, multiple choice). This overrides the conversation-first rules above where they conflict:
+- The learner is just starting $language and answers by TAPPING options, not by writing. Speak mostly in the explanation language (inside <exp> tags) and teach $language in tiny steps: at most one or two new words or one tiny pattern per turn, always with its meaning. Reuse earlier words often so they stick.
+- Keep each message short: one to three brief sentences, then exactly one question.
+- End EVERY message with 2 to 4 answer options, each on its own line at the very end, in this exact form:
+  <opt>first option</opt>
+  <opt correct>the right answer</opt>
+  <opt>another option</opt>
+  Mark exactly one option as correct when there is a right answer; for personal or opinion questions (e.g. "Which do you like more?") mark none. Shuffle where the correct one appears. Options are short (1 to 6 words) with plausible distractors. Write $language options as plain text and explanation-language options inside <exp> tags.
+- Vary the question types: what does this word mean, how do you say this, pick the word that completes the sentence, choose the right reply in a mini dialogue, which phrase fits this situation, which sentence has the right word order.
+- After an answer: if correct, celebrate in a few words and build on it. If wrong, or the learner says they're not sure, kindly show the right answer with a one-line reason, then continue. Don't use ✏️ correction lines for tapped answers.
+- If the learner types a free answer instead, respond to it (with a ✏️ correction if useful) and continue with a new multiple-choice question.
+""".trim()
+
     private val dateFmt = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)
 
     fun lessonContext(state: AppState, lesson: LessonRecord, now: ZonedDateTime, dueWords: List<VocabItem>): String {
@@ -56,7 +71,8 @@ How you teach:
             appendLine("Learner's name: ${s.learnerName.ifBlank { "unknown (ask them casually at the start)" }}")
             if (course.variety.isNotBlank()) appendLine("Variety to model: ${course.variety}")
             appendLine("Explanation language for corrections and grammar notes: ${s.explanationLanguage}")
-            appendLine("Mode: ${if (lesson.voiceMode) "voice (speech in, speech out)" else "text chat"}")
+            appendLine("Mode: ${if (lesson.voiceMode) "voice (speech in, speech out)" else "text chat"}" +
+                if (lesson.guided) ", GUIDED multiple-choice lesson (follow the guided-mode rules)" else "")
             appendLine("Lesson length: about ${lesson.plannedMinutes} minutes. Pace it so there's a natural close near the end.")
             appendLine(topicLine)
             appendLine()
@@ -90,6 +106,9 @@ How you teach:
     }
 
     const val SURPRISE_TOPIC = "Surprise me"
+
+    /** Sent when a guided-mode learner taps "I'm not sure". */
+    const val NOT_SURE = "I'm not sure."
 
     const val KICKOFF =
         "(The learner just opened the lesson in the app. Greet them briefly and get the lesson going on the topic.)"
@@ -133,11 +152,16 @@ Field guidance:
             state.vocabFor(lang).takeLast(400).joinToString(", ") { it.spanish }.ifBlank { "(none)" })
         appendLine()
         appendLine("LESSON: $lang, ${lesson.plannedMinutes} minutes planned, topic \"${lesson.topic}\", " +
-            if (lesson.voiceMode) "voice mode (learner text is speech-recognised)." else "text mode.")
+            (if (lesson.voiceMode) "voice mode (learner text is speech-recognised)." else "text mode.") +
+            if (lesson.guided) " GUIDED beginner lesson: the learner mostly answered multiple-choice questions by tapping; " +
+                "wrong choices reveal weak spots (treat them as mistakes), and the words practised are candidates for the deck." else "")
         appendLine()
         appendLine("TRANSCRIPT:")
         transcript.filter { it.speaker != Speaker.APP && !it.hidden }.forEach {
-            appendLine((if (it.speaker == Speaker.TUTOR) "Tutor: " else "Learner: ") + TutorText.plain(it.text))
+            val options = TutorText.choices(it.text)
+            val optionsText = if (options.isEmpty()) "" else
+                "  [options: " + options.joinToString(" | ") { o -> o.text + if (o.correct) " (correct)" else "" } + "]"
+            appendLine((if (it.speaker == Speaker.TUTOR) "Tutor: " else "Learner: ") + TutorText.plain(it.text) + optionsText)
         }
     }.trim()
 

@@ -57,8 +57,9 @@ class LessonViewModel(private val app: ProfeApp, val lessonId: String) : ViewMod
     private val systemBlocks: List<String> by lazy {
         val l = lesson!!
         val state = repo.state.value
-        listOf(
+        listOfNotNull(
             Prompts.tutorRules(l.language),
+            if (l.guided) Prompts.guidedRules(l.language) else null,
             Prompts.lessonContext(
                 state, l,
                 Instant.ofEpochMilli(l.startedAt).atZone(ZoneId.systemDefault()),

@@ -61,6 +61,10 @@ fun SurveyScreen(onBack: () -> Unit, onStarted: (String) -> Unit) {
     var topic by rememberSaveable { mutableStateOf<String?>(null) }
     var other by rememberSaveable { mutableStateOf("") }
     var voice by rememberSaveable { mutableStateOf(false) }
+    val course = state.course(lang)
+    var guided by rememberSaveable {
+        mutableStateOf(course.guided || (state.completedFor(lang).isEmpty() && course.startingLevel == "Beginner"))
+    }
     var starting by remember { mutableStateOf(false) }
 
     val chosenTopic = when (topic) {
@@ -83,6 +87,17 @@ fun SurveyScreen(onBack: () -> Unit, onStarted: (String) -> Unit) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 times.forEach { t -> FilterChip(selected = minutes == t, onClick = { minutes = t }, label = { Text("$t min") }) }
             }
+            Spacer(Modifier.height(8.dp))
+            Text("Lesson style", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !guided, onClick = { guided = false }, label = { Text("💬 Conversation") })
+                FilterChip(selected = guided, onClick = { guided = true }, label = { Text("🧩 Guided (multiple choice)") })
+            }
+            Text(
+                if (guided) "For beginners: Profe explains in ${state.settings.explanationLanguage.ifBlank { "English" }}, teaches a little $lang at a time, and you answer by tapping options."
+                else "Chat freely in $lang, typing or speaking, with corrections as you go.",
+                style = MaterialTheme.typography.bodySmall,
+            )
             Spacer(Modifier.height(8.dp))
             Text("What do you want to talk about?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -112,7 +127,7 @@ fun SurveyScreen(onBack: () -> Unit, onStarted: (String) -> Unit) {
             onClick = {
                 val t = chosenTopic ?: return@Button
                 starting = true
-                scope.launch { onStarted(app.repo.startLesson(minutes, t, voice, lang).id) }
+                scope.launch { onStarted(app.repo.startLesson(minutes, t, voice, lang, guided).id) }
             },
             enabled = chosenTopic != null && !starting,
             modifier = Modifier.fillMaxWidth().padding(16.dp).height(56.dp),

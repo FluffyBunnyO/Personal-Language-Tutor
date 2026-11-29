@@ -10,7 +10,9 @@ class ProfeRepository(
 ) {
     val state get() = store.state
 
-    suspend fun startLesson(plannedMinutes: Int, topic: String, voiceMode: Boolean, language: String): LessonRecord {
+    suspend fun startLesson(
+        plannedMinutes: Int, topic: String, voiceMode: Boolean, language: String, guided: Boolean = false,
+    ): LessonRecord {
         val now = clock()
         val lesson = LessonRecord(
             id = UUID.randomUUID().toString(),
@@ -20,6 +22,7 @@ class ProfeRepository(
             model = store.state.value.settings.model,
             language = language,
             voiceMode = voiceMode,
+            guided = guided,
         )
         store.update { s ->
             // One lesson in progress per language; an older unfinished one is marked abandoned.
@@ -27,6 +30,8 @@ class ProfeRepository(
                 if (it.status == LessonStatus.IN_PROGRESS && it.language == language) it.copy(status = LessonStatus.ABANDONED) else it
             }
             s.copy(
+                // Remember the chosen style for next time.
+                settings = s.settings.copy(courses = s.settings.courses.map { if (it.language == language) it.copy(guided = guided) else it }),
                 lessons = lessons + lesson,
                 signals = ReminderPlanner.pruneSignals(s.signals, now) + ReminderSignal(now, SignalType.LESSON_STARTED),
             )

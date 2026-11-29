@@ -14,6 +14,11 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import kotlinx.coroutines.launch
+import app.profe.core.Prompts
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -137,6 +142,25 @@ fun LessonScreen(lessonId: String, onBack: () -> Unit, onFinished: (completed: B
 
     val visible = vm.messages.filter { !it.hidden }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val lastTutor = visible.lastOrNull()?.takeIf { it.speaker == Speaker.TUTOR }
+    val choices = if (lesson.guided && lastTutor != null && !vm.busy && vm.streaming == null) TutorText.choices(lastTutor.text) else emptyList()
+    var picked by remember(lastTutor?.at) { mutableStateOf<TutorText.Choice?>(null) }
+    // ✓ / ✗ on answers that were tapped options of a question with a right answer.
+    val verdicts: Map<Long, Boolean> = remember(visible.size) {
+        buildMap {
+            var prevTutor: ChatMessage? = null
+            for (m in visible) {
+                if (m.speaker == Speaker.TUTOR) prevTutor = m
+                else if (m.speaker == Speaker.STUDENT && prevTutor != null) {
+                    val opts = TutorText.choices(prevTutor.text)
+                    val hit = opts.firstOrNull { it.text == m.text }
+                    if (hit != null && opts.any { it.correct }) put(m.at, hit.correct)
+                }
+            }
+        }
+    }
+    var showInput by rememberSaveable { mutableStateOf(!lesson.guided) }
     LaunchedEffect(visible.size, vm.streaming?.length, vm.error) {
         val count = listState.layoutInfo.totalItemsCount
         if (count > 0) listState.animateScrollToItem(count - 1)
@@ -177,16 +201,31 @@ fun LessonScreen(lessonId: String, onBack: () -> Unit, onFinished: (completed: B
         ) {
             item {
                 Text(
-                    "Tap any word for its meaning · hold 🎤 to talk",
+                    if (lesson.guided) "Tap an answer · tap any word for its meaning" else "Tap any word for its meaning · hold 🎤 to talk",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center,
                 )
             }
-            items(visible) { m -> Bubble(m, onSpeak = { tts.speak(m.text, settings.speechRate) }, lookup = vm.lookup) }
+            items(visible) { m ->
+                Bubble(m, onSpeak = { tts.speak(m.text, settings.speechRate) }, lookup = vm.lookup, verdict = verdicts[m.at])
+            }
             vm.streaming?.let { s ->
                 item { Bubble(ChatMessage(Speaker.TUTOR, s.ifEmpty { "…" }, 0), onSpeak = null, lookup = null) }
+            }
+            if (choices.isNotEmpty()) {
+                item(key = "choices-${lastTutor?.at}") {
+                    ChoiceButtons(choices, picked) { c ->
+                        if (picked == null) {
+                            picked = c
+                            scope.launch {
+                                delay(700) // a moment to see ✓ / ✗ before the tutor answers
+                                vm.send(c.text)
+                            }
+                        }
+                    }
+                }
             }
             vm.error?.let { e ->
                 item {
@@ -223,7 +262,11 @@ fun LessonScreen(lessonId: String, onBack: () -> Unit, onFinished: (completed: B
             }
         }
 
-        Row(
+        if (!showInput) {
+            TextButton(onClick = { showInput = true }, modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+                Text("✍️ Type or 🎤 speak instead")
+            }
+        } else Row(
             Modifier.fillMaxWidth().padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -277,11 +320,16 @@ fun LessonScreen(lessonId: String, onBack: () -> Unit, onFinished: (completed: B
 }
 
 @Composable
-private fun Bubble(m: ChatMessage, onSpeak: (() -> Unit)?, lookup: WordLookup?) {
+private fun Bubble(m: ChatMessage, onSpeak: (() -> Unit)?, lookup: WordLookup?, verdict: Boolean? = null) {
     val mine = m.speaker == Speaker.STUDENT
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Surface(
-            color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+            color = when {
+                !mine -> MaterialTheme.colorScheme.surfaceVariant
+                verdict == true -> MaterialTheme.colorScheme.tertiaryContainer
+                verdict == false -> MaterialTheme.colorScheme.errorContainer
+                else -> MaterialTheme.colorScheme.primaryContainer
+            },
             shape = RoundedCornerShape(
                 topStart = 16.dp, topEnd = 16.dp,
                 bottomStart = if (mine) 16.dp else 4.dp, bottomEnd = if (mine) 4.dp else 16.dp,
@@ -290,7 +338,7 @@ private fun Bubble(m: ChatMessage, onSpeak: (() -> Unit)?, lookup: WordLookup?) 
         ) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 if (mine) {
-                    Text(m.text)
+                    Text(when (verdict) { true -> "✓ "; false -> "✗ "; null -> "" } + m.text)
                 } else {
                     TutorMessageText(m, lookup)
                     if (onSpeak != null) {
@@ -312,7 +360,7 @@ private fun Bubble(m: ChatMessage, onSpeak: (() -> Unit)?, lookup: WordLookup?) 
 fun TutorMessageText(m: ChatMessage, lookup: WordLookup?) {
     val expColor = MaterialTheme.colorScheme.tertiary
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        m.text.split("\n").filter { it.isNotBlank() }.forEachIndexed { idx, line ->
+        TutorText.body(m.text).split("\n").filter { it.isNotBlank() }.forEachIndexed { idx, line ->
             val t = line.trim()
             val annotated = tutorLine(t, expColor)
             val highlight = lookup?.target?.takeIf { it.messageAt == m.at && it.line == idx }?.range
@@ -332,6 +380,36 @@ fun TutorMessageText(m: ChatMessage, lookup: WordLookup?) {
                 )
             } else {
                 TappableText(annotated, highlight = highlight, onWord = onWord)
+            }
+        }
+    }
+}
+
+/** Guided-mode answers. After a tap: the right answer turns green, a wrong pick red. */
+@Composable
+private fun ChoiceButtons(choices: List<TutorText.Choice>, picked: TutorText.Choice?, onPick: (TutorText.Choice) -> Unit) {
+    val hasAnswer = choices.any { it.correct }
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        choices.forEach { c ->
+            val container = when {
+                picked == null -> Color.Transparent
+                hasAnswer && c.correct -> MaterialTheme.colorScheme.tertiaryContainer
+                c == picked && hasAnswer -> MaterialTheme.colorScheme.errorContainer
+                c == picked -> MaterialTheme.colorScheme.primaryContainer
+                else -> Color.Transparent
+            }
+            OutlinedButton(
+                onClick = { onPick(c) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = container),
+            ) {
+                val mark = if (picked != null && hasAnswer && c.correct) "✓ " else if (picked == c && hasAnswer) "✗ " else ""
+                Text(mark + c.text, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+        if (picked == null) {
+            TextButton(onClick = { onPick(TutorText.Choice(Prompts.NOT_SURE, false)) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text("🤔 I'm not sure")
             }
         }
     }

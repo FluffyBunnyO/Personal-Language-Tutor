@@ -96,7 +96,7 @@ fun OnboardingScreen() {
                 Text("Your level now", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Languages.levels.forEach { lv ->
-                        FilterChip(selected = c.startingLevel == lv, onClick = { courses[index] = c.copy(startingLevel = lv) }, label = { Text(lv) })
+                        FilterChip(selected = c.startingLevel == lv, onClick = { courses[index] = c.copy(startingLevel = lv, guided = lv == "Beginner") }, label = { Text(lv) })
                     }
                 }
             }

@@ -7,6 +7,21 @@ package app.profe.core
 object TutorText {
     data class Segment(val text: String, val explanation: Boolean)
 
+    /** A multiple-choice answer in guided mode: `<opt>…</opt>` or `<opt correct>…</opt>`. */
+    data class Choice(val text: String, val correct: Boolean)
+
+    private val optionTag = Regex("<opt(\\s+correct)?\\s*>(.*?)</opt>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    /** An option still streaming in (or a cut-off "<op"), hidden until complete. */
+    private val partialOption = Regex("<opt[^\\n]*$|<(o(p(t)?)?)?$", RegexOption.IGNORE_CASE)
+
+    /** The answer options at the end of a guided-mode message. */
+    fun choices(raw: String): List<Choice> = optionTag.findAll(raw).map { m ->
+        Choice(plain(m.groupValues[2]).trim(), m.groupValues[1].isNotBlank())
+    }.filter { it.text.isNotEmpty() }.toList()
+
+    /** Message text without the answer options. */
+    fun body(raw: String): String = raw.replace(optionTag, "").replace(partialOption, "").trimEnd()
+
     private const val OPEN = "<exp>"
     private const val CLOSE = "</exp>"
     /** A tag cut off mid-stream, e.g. "...hola <ex" or "...</e". */
@@ -14,7 +29,7 @@ object TutorText {
 
     /** Splits text into Spanish / explanation segments. Tolerates unclosed and stray tags (and partial tags while streaming). */
     fun segments(raw: String): List<Segment> {
-        val text = raw.replace(partialTag, "")
+        val text = body(raw).replace(partialTag, "")
         val out = mutableListOf<Segment>()
         var i = 0
         var inExp = false
