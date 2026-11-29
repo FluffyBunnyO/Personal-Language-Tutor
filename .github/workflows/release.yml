@@ -32,22 +32,39 @@ jobs:
       - name: Core unit tests
         run: ./gradlew -p core test
 
-      - name: Decode signing key
+      # The signing key is created on the first run, encrypted with your passphrase secret,
+      # and committed to the repo (signing/profe.jks.enc). Later runs decrypt and reuse it, so
+      # every APK has the same signature and installs as an update. Nothing to run locally.
+      - name: Prepare signing key
         env:
-          KEYSTORE_BASE64: ${{ secrets.PROFE_KEYSTORE_BASE64 }}
+          PASSPHRASE: ${{ secrets.PROFE_SIGNING_PASSPHRASE }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Missing PROFE_KEYSTORE_BASE64 secret. Run scripts/setup-signing.sh once (see README)."
+          if [ ${#PASSPHRASE} -lt 12 ]; then
+            echo "::error::Add a repository secret PROFE_SIGNING_PASSPHRASE (12+ characters): Settings -> Secrets and variables -> Actions -> New repository secret."
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/profe.jks"
-          echo "PROFE_KEYSTORE_FILE=$RUNNER_TEMP/profe.jks" >> "$GITHUB_ENV"
+          KS="$RUNNER_TEMP/profe.jks"
+          if [ -f signing/profe.jks.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in signing/profe.jks.enc -out "$KS" -pass env:PASSPHRASE \
+              || { echo "::error::Could not decrypt signing/profe.jks.enc. Is PROFE_SIGNING_PASSPHRASE the same passphrase as before?"; exit 1; }
+          else
+            keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias profe -keyalg RSA -keysize 4096 -validity 36500 \
+              -storepass "$PASSPHRASE" -keypass "$PASSPHRASE" -dname "CN=Profe, O=Personal"
+            mkdir -p signing
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$KS" -out signing/profe.jks.enc -pass env:PASSPHRASE
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add signing/profe.jks.enc
+            git commit -m "Add encrypted app signing key [skip ci]"
+            git push
+          fi
+          echo "PROFE_KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
 
       - name: Build signed APK
         env:
-          PROFE_KEYSTORE_PASSWORD: ${{ secrets.PROFE_KEYSTORE_PASSWORD }}
-          PROFE_KEY_ALIAS: ${{ secrets.PROFE_KEY_ALIAS }}
-          PROFE_KEY_PASSWORD: ${{ secrets.PROFE_KEY_PASSWORD }}
+          PROFE_KEYSTORE_PASSWORD: ${{ secrets.PROFE_SIGNING_PASSPHRASE }}
+          PROFE_KEY_ALIAS: profe
+          PROFE_KEY_PASSWORD: ${{ secrets.PROFE_SIGNING_PASSPHRASE }}
           PROFE_VERSION_CODE: ${{ github.run_number }}
           PROFE_VERSION_NAME: ${{ env.VERSION_NAME }}
         run: |
