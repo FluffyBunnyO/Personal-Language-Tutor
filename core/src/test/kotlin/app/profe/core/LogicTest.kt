@@ -113,8 +113,8 @@ class LogicTest {
         assertEquals("el aguacate", s1.vocab.last().spanish)
         assertEquals(3, s1.mistakes.first { it.pattern == "ser vs estar" }.count)
         assertEquals(2, s1.mistakes.size)
-        assertEquals("B1", s1.profile.level)
-        assertEquals(4, s1.profile.suggestedTopics.size)
+        assertEquals("B1", s1.profileFor("Spanish").level)
+        assertEquals(4, s1.profileFor("Spanish").suggestedTopics.size)
         assertEquals(LessonStatus.COMPLETED, s1.lessons.single().status)
     }
 
@@ -122,7 +122,7 @@ class LogicTest {
         val dir = Files.createTempDirectory("profe").toFile()
         val store = ProfeStore(dir)
         val repo = ProfeRepository(store) { 5_000L }
-        val l = repo.startLesson(10, "viajes", voiceMode = false)
+        val l = repo.startLesson(10, "viajes", voiceMode = false, language = "Spanish")
         repo.addMessage(l.id, ChatMessage(Speaker.STUDENT, "Hola", 6_000))
         repo.addMessage(l.id, ChatMessage(Speaker.TUTOR, "¡Hola!", 7_000))
         val reloaded = ProfeStore(dir)
@@ -171,5 +171,54 @@ class LogicTest {
         val props = schema["properties"] as Map<String, Any>
         assertEquals(props.keys.toList(), schema["required"])
         assertEquals(false, schema["additionalProperties"])
+    }
+
+    @Test fun migratesSingleLanguageData() {
+        val legacy = """{"version":1,"settings":{"learnerName":"Ana","dialect":"Mexican"},
+            "profile":{"memory":"- likes tacos","level":"A2"},
+            "lessons":[{"id":"L","startedAt":0,"plannedMinutes":10,"topic":"t","model":"m","status":"COMPLETED"}],
+            "vocab":[{"id":"v","spanish":"hola","english":"hi","addedAt":0}]}"""
+        val dir = Files.createTempDirectory("legacy").toFile()
+        File(dir, "state.json").writeText(legacy)
+        val s = ProfeStore(dir).state.value
+        assertEquals(2, s.version)
+        assertEquals(listOf(Course("Spanish", "Mexican")), s.settings.courses)
+        assertEquals("Spanish", s.activeCourse?.language)
+        assertEquals("A2", s.profileFor("Spanish").level)
+        assertEquals("Spanish", s.lessons.single().language)
+        assertEquals(1, s.vocabFor("Spanish").size)
+        assertFalse(s.needsOnboarding)
+        assertTrue(ProfeStore(Files.createTempDirectory("fresh").toFile()).state.value.needsOnboarding)
+    }
+
+    @Test fun languagesAreKeptSeparate() {
+        val es = LessonRecord("E", 0, plannedMinutes = 10, topic = "t", model = Models.OPUS, language = "Spanish")
+        val fr = LessonRecord("F", 0, plannedMinutes = 10, topic = "t", model = Models.OPUS, language = "French")
+        var s = AppState(lessons = listOf(es, fr))
+        s = ProfeRepository.applyReport(s, "E", LessonReport("s", newVocabulary = listOf(VocabSuggestion("la casa", "house", "")),
+            mistakes = listOf(MistakeNote("gender", "la casa", "el casa")), learnerProfile = "- es", estimatedLevel = "B1"), 1)
+        s = ProfeRepository.applyReport(s, "F", LessonReport("s", newVocabulary = listOf(VocabSuggestion("la maison", "house", ""), VocabSuggestion("la casa", "?", "")),
+            mistakes = listOf(MistakeNote("gender", "la maison", "le maison")), learnerProfile = "- fr", estimatedLevel = "A1"), 2)
+        assertEquals(listOf("la casa"), s.vocabFor("Spanish").map { it.spanish })
+        assertEquals(listOf("la maison", "la casa"), s.vocabFor("French").map { it.spanish })
+        assertEquals(1, s.mistakesFor("French").single().count)
+        assertEquals("B1", s.profileFor("Spanish").level)
+        assertEquals("- fr", s.profileFor("French").memory)
+        assertEquals(2, ProfeRepository.dueWords(s, "French", Long.MAX_VALUE, 10).size)
+    }
+
+    @Test fun localeTags() {
+        assertEquals("es-ES", Languages.localeTag("Spanish", "Spain (Castilian)"))
+        assertEquals("pt-BR", Languages.localeTag("Portuguese", "unknown variety"))
+        assertEquals("en-US", Languages.explanationLocaleTag("English"))
+        assertEquals("fr-FR", Languages.explanationLocaleTag("french"))
+    }
+
+    @Test fun reportDecodesTermAndMeaning() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val r = json.decodeFromString(LessonReport.serializer(),
+            """{"summary":"s","newVocabulary":[{"term":"le chat","meaning":"cat","example":"Le chat dort."}],"learnerProfile":"","estimatedLevel":"A1"}""")
+        assertEquals("le chat", r.newVocabulary.single().spanish)
+        assertEquals("cat", r.newVocabulary.single().english)
     }
 }

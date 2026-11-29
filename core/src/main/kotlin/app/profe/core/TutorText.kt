@@ -69,6 +69,14 @@ object TutorText {
 
     private fun isWordChar(c: Char) = c.isLetter() || c == '\'' || c == '’'
 
+    /** Scripts written without spaces: a tap selects one character and the lookup works out the word. */
+    private fun isCjk(c: Char): Boolean {
+        val b = Character.UnicodeBlock.of(c)
+        return b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS || b == Character.UnicodeBlock.HIRAGANA ||
+            b == Character.UnicodeBlock.KATAKANA || b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A ||
+            b == Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS
+    }
+
     /** The word around [offset] in [text] (letters incl. accents/ñ), or null if the tap wasn't on a word. */
     fun wordAt(text: String, offset: Int): IntRange? {
         if (text.isEmpty()) return null
@@ -76,6 +84,7 @@ object TutorText {
         if (i == text.length || !isWordChar(text[i])) {
             if (i > 0 && isWordChar(text[i - 1])) i-- else return null
         }
+        if (isCjk(text[i])) return i..i
         var s = i
         while (s > 0 && isWordChar(text[s - 1])) s--
         var e = i

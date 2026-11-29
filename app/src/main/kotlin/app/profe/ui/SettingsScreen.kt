@@ -45,6 +45,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.profe.BuildConfig
+import app.profe.core.Course
+import app.profe.core.Languages
 import app.profe.core.Models
 import app.profe.core.ReminderPlanner
 import app.profe.core.Settings
@@ -55,10 +57,6 @@ import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-private val dialects = listOf(
-    "Latin American (neutral)", "Mexican", "Spain (Castilian)", "Argentine (Rioplatense)", "Colombian", "Caribbean",
-)
 
 /** Rough monthly cost for a 15-minute lesson every day, from typical token usage with prompt caching. */
 private val monthlyEstimate = mapOf(Models.OPUS to "≈ $10/month", Models.SONNET to "≈ $5/month", Models.HAIKU to "≈ $0.30/month")
@@ -83,6 +81,8 @@ fun SettingsScreen() {
     var keyStatus by remember { mutableStateOf(if (app.keys.hasKey()) "✓ Key saved" else "No key yet") }
     var checking by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<String?>(null) } // "default", "quietStart", "quietEnd"
+    var editing by remember { mutableStateOf<Course?>(null) } // language being added (blank name) or edited
+    var removing by remember { mutableStateOf<Course?>(null) }
 
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u ->
         if (u != null) scope.launch {
@@ -111,7 +111,7 @@ fun SettingsScreen() {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Ajustes", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
 
         SectionCard("Claude API key") {
             Text("Profe uses your own Anthropic API key (pay-as-you-go). It's stored encrypted on this phone only.",
@@ -139,6 +139,20 @@ fun SettingsScreen() {
             TextButton(onClick = { uri.openUri("https://console.anthropic.com/settings/keys") }) { Text("Get a key / add credits →") }
         }
 
+        SectionCard("Languages") {
+            s.courses.forEach { c ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${Languages.flag(c.language)} ${c.language}", fontWeight = FontWeight.Medium)
+                        if (c.variety.isNotBlank()) Text(c.variety, style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = { editing = c }) { Text("Edit") }
+                    if (s.courses.size > 1) TextButton(onClick = { removing = c }) { Text("Remove") }
+                }
+            }
+            OutlinedButton(onClick = { editing = Course("") }, modifier = Modifier.padding(top = 6.dp)) { Text("+ Add a language") }
+        }
+
         SectionCard("Tutor") {
             Models.all.forEach { m ->
                 Row(Modifier.fillMaxWidth().clickable { update { it.copy(model = m.id) } }, verticalAlignment = Alignment.CenterVertically) {
@@ -154,15 +168,11 @@ fun SettingsScreen() {
                 value = name, onValueChange = { v -> name = v; update { it.copy(learnerName = v) } },
                 label = { Text("Your name") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
-            Text("Spanish variety", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                dialects.forEach { d -> FilterChip(selected = s.dialect == d, onClick = { update { it.copy(dialect = d) } }, label = { Text(d) }) }
-            }
             var explain by remember { mutableStateOf(s.explanationLanguage) }
             OutlinedTextField(
                 value = explain, onValueChange = { v -> explain = v; update { it.copy(explanationLanguage = v) } },
                 label = { Text("Explain corrections in…") }, singleLine = true,
-                supportingText = { Text("e.g. English, or \"Spanish only\" for full immersion") },
+                supportingText = { Text("e.g. English, or the language you are learning for full immersion") },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
             Text("Daily goal", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
@@ -173,7 +183,7 @@ fun SettingsScreen() {
             }
         }
 
-        SectionCard("Voz") {
+        SectionCard("Voice") {
             ToggleRow("Read every reply aloud", "Voice mode lessons always do", s.autoSpeak) { v -> update { it.copy(autoSpeak = v) } }
             var rate by remember { mutableStateOf(s.speechRate) }
             Text("Speech speed: ${"%.2f".format(rate)}×", style = MaterialTheme.typography.labelLarge)
@@ -183,7 +193,7 @@ fun SettingsScreen() {
             )
         }
 
-        SectionCard("Recordatorios") {
+        SectionCard("Reminders") {
             ToggleRow("Daily reminder", null, s.remindersEnabled) { v -> update { it.copy(remindersEnabled = v) } }
             ToggleRow("Learn my best time", "Adapts to when you actually practise", s.adaptiveReminders) { v -> update { it.copy(adaptiveReminders = v) } }
             Text(ReminderPlanner.describe(LocalDate.now(), state, ZoneId.systemDefault()),
@@ -198,7 +208,7 @@ fun SettingsScreen() {
             }
         }
 
-        SectionCard("Presupuesto") {
+        SectionCard("Budget") {
             var budgetText by remember(s.monthlyBudgetUsd) { mutableStateOf("%.0f".format(s.monthlyBudgetUsd)) }
             OutlinedTextField(
                 value = budgetText,
@@ -210,7 +220,7 @@ fun SettingsScreen() {
             )
         }
 
-        SectionCard("Copia de seguridad") {
+        SectionCard("Backup") {
             Text("Your progress is also included in Android's automatic Google backup.", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                 OutlinedButton(onClick = { exporter.launch("profe-backup-${LocalDate.now()}.json") }) { Text("Export") }
@@ -220,6 +230,35 @@ fun SettingsScreen() {
 
         Text("Profe ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
+    editing?.let { c ->
+        CourseDialog(
+            initial = c,
+            existing = s.courses.map { it.language },
+            onDismiss = { editing = null },
+            onSave = { course ->
+                scope.launch {
+                    app.repo.upsertCourse(course)
+                    app.onProgressChanged()
+                }
+                editing = null
+            },
+        )
+    }
+    removing?.let { c ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${c.language}?") },
+            text = { Text("It disappears from the app, but its lessons and words are kept. Add it again any time to pick up where you left off.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { app.repo.removeCourse(c.language); app.onProgressChanged() }
+                    removing = null
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
     }
 
     picking?.let { which ->
@@ -256,6 +295,58 @@ private fun TimeDialog(initialMinute: Int, onDismiss: () -> Unit, onPick: (Int) 
         onDismissRequest = onDismiss,
         text = { TimePicker(state = st) },
         confirmButton = { TextButton(onClick = { onPick(st.hour * 60 + st.minute) }) { Text("OK") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Add a language (blank [initial] name) or change a language's variety. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CourseDialog(initial: Course, existing: List<String>, onDismiss: () -> Unit, onSave: (Course) -> Unit) {
+    val adding = initial.language.isBlank()
+    var language by remember { mutableStateOf(initial.language) }
+    var custom by remember { mutableStateOf("") }
+    var variety by remember { mutableStateOf(initial.variety) }
+    var level by remember { mutableStateOf(initial.startingLevel.ifBlank { "Basic" }) }
+    val info = Languages.info(language)
+    val chosen = language.ifBlank { custom.trim().replaceFirstChar { it.uppercase() } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (adding) "Add a language" else "${Languages.flag(language)} $language") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (adding) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Languages.all.filter { it.name !in existing }.forEach { l ->
+                            FilterChip(
+                                selected = language == l.name,
+                                onClick = { language = l.name; variety = l.defaultVariety.label },
+                                label = { Text("${l.flag} ${l.name}") },
+                            )
+                        }
+                    }
+                    OutlinedTextField(custom, { custom = it; language = "" }, label = { Text("Or type another language") }, singleLine = true)
+                }
+                if (info != null && info.varieties.size > 1) {
+                    Text("Variety", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        info.varieties.forEach { v -> FilterChip(selected = variety == v.label, onClick = { variety = v.label }, label = { Text(v.label) }) }
+                    }
+                }
+                if (adding) {
+                    Text("Your level now", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Languages.levels.forEach { lv -> FilterChip(selected = level == lv, onClick = { level = lv }, label = { Text(lv) }) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = chosen.isNotBlank() && (!adding || chosen !in existing),
+                onClick = { onSave(if (adding) Course(chosen, variety, level) else initial.copy(variety = variety)) },
+            ) { Text(if (adding) "Add" else "Save") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

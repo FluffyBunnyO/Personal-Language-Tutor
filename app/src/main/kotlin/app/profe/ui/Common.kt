@@ -1,6 +1,7 @@
 package app.profe.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -68,3 +69,22 @@ fun formatMinutes(min: Int): String = if (min < 60) "$min min" else "${min / 60}
 
 fun formatUsd(v: Double): String = if (v < 0.01 && v > 0) "<$0.01" else "$" + "%.2f".format(v)
 
+
+/** Switch between the languages you're learning (hidden when there's only one). */
+@Composable
+fun CourseChips(state: app.profe.core.AppState, onSelect: (String) -> Unit) {
+    if (state.settings.courses.size < 2) return
+    val active = state.activeCourse?.language
+    androidx.compose.foundation.layout.Row(
+        Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+    ) {
+        state.settings.courses.forEach { c ->
+            androidx.compose.material3.FilterChip(
+                selected = c.language == active,
+                onClick = { onSelect(c.language) },
+                label = { Text("${app.profe.core.Languages.flag(c.language)} ${c.language}") },
+            )
+        }
+    }
+}

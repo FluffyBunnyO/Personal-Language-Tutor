@@ -58,11 +58,11 @@ class LessonViewModel(private val app: ProfeApp, val lessonId: String) : ViewMod
         val l = lesson!!
         val state = repo.state.value
         listOf(
-            Prompts.TUTOR_RULES,
+            Prompts.tutorRules(l.language),
             Prompts.lessonContext(
                 state, l,
                 Instant.ofEpochMilli(l.startedAt).atZone(ZoneId.systemDefault()),
-                app.repo.dueWords(8),
+                app.repo.dueWords(l.language, 8),
             ),
         )
     }

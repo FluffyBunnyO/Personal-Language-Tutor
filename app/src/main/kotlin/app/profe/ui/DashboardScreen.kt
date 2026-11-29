@@ -66,35 +66,39 @@ fun DashboardScreen(onLesson: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
+    val lang = state.activeCourse?.language ?: return
     val streak = Stats.streak(state.lessons, today, zone)
-    val completed = state.completedLessons
+    val completed = state.completedFor(lang)
     val totalMin = completed.sumOf { it.minutes }
-    val learned = state.vocab.count { Srs.isLearned(it.srs) }
+    val vocab = state.vocabFor(lang)
+    val learned = vocab.count { Srs.isLearned(it.srs) }
+    val profile = state.profileFor(lang)
     var editingMemory by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Tu progreso", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Your progress", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        CourseChips(state) { l -> scope.launch { app.repo.setActiveLanguage(l); app.onProgressChanged() } }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatTile("🔥 Racha", "${streak.current}", "best ${streak.longest}", Modifier.weight(1f))
-            StatTile("📚 Lecciones", "${completed.size}", formatMinutes(totalMin), Modifier.weight(1f))
-            StatTile("🎯 Nivel", state.profile.level.ifBlank { "—" }, "estimated", Modifier.weight(1f))
+            StatTile("🔥 Streak", "${streak.current}", "best ${streak.longest}", Modifier.weight(1f))
+            StatTile("📚 Lessons", "${completed.size}", formatMinutes(totalMin), Modifier.weight(1f))
+            StatTile("🎯 Level", profile.level.ifBlank { "—" }, "estimated", Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatTile("🧠 Palabras", "${state.vocab.size}", "$learned learned", Modifier.weight(1f))
-            StatTile("⏰ Repaso", "${app.repo.dueWords().size}", "due now", Modifier.weight(1f))
-            StatTile("💳 Este mes", formatUsd(Stats.costThisMonth(state.lessons, today, zone)), "API spend", Modifier.weight(1f))
+            StatTile("🧠 Words", "${vocab.size}", "$learned learned", Modifier.weight(1f))
+            StatTile("⏰ Review", "${app.repo.dueWords(lang).size}", "due now", Modifier.weight(1f))
+            StatTile("💳 This month", formatUsd(Stats.costThisMonth(state.lessons, today, zone)), "API spend", Modifier.weight(1f))
         }
 
-        SectionCard("Actividad (12 semanas)") { Heatmap(Stats.minutesByDay(state.lessons, zone), today, state.settings.dailyGoalMinutes) }
-        SectionCard("Minutos por semana") { WeeklyBars(Stats.weeklyMinutes(state.lessons, today, zone, 8)) }
+        SectionCard("Activity, all languages (12 weeks)") { Heatmap(Stats.minutesByDay(state.lessons, zone), today, state.settings.dailyGoalMinutes) }
+        SectionCard("Minutes per week, all languages") { WeeklyBars(Stats.weeklyMinutes(state.lessons, today, zone, 8)) }
 
-        val levels = state.profile.levelHistory.mapNotNull { p -> Stats.levelValue(p.level)?.let { it to p } }
+        val levels = profile.levelHistory.mapNotNull { p -> Stats.levelValue(p.level)?.let { it to p } }
         if (levels.size >= 2) {
-            SectionCard("Nivel estimado") {
+            SectionCard("$lang level") {
                 Text("${levels.first().second.level} → ${levels.last().second.level} over ${levels.size} lessons",
                     style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(8.dp))
@@ -102,9 +106,10 @@ fun DashboardScreen(onLesson: (String) -> Unit) {
             }
         }
 
-        if (state.mistakes.isNotEmpty()) {
-            SectionCard("Errores frecuentes") {
-                state.mistakes.sortedByDescending { it.count }.take(5).forEachIndexed { i, m ->
+        val mistakes = state.mistakesFor(lang)
+        if (mistakes.isNotEmpty()) {
+            SectionCard("Common mistakes") {
+                mistakes.sortedByDescending { it.count }.take(5).forEachIndexed { i, m ->
                     if (i > 0) HorizontalDivider(Modifier.padding(vertical = 6.dp))
                     Row {
                         Text(m.pattern, Modifier.weight(1f), fontWeight = FontWeight.Medium)
@@ -115,8 +120,8 @@ fun DashboardScreen(onLesson: (String) -> Unit) {
             }
         }
 
-        SectionCard("Lo que Profe sabe de ti", modifier = Modifier.clickable { editingMemory = true }) {
-            Text(state.profile.memory.ifBlank { "Nothing yet. Profe writes notes about you after each lesson." },
+        SectionCard("What Profe knows about you ($lang)", modifier = Modifier.clickable { editingMemory = true }) {
+            Text(profile.memory.ifBlank { "Nothing yet. Profe writes notes about you after each lesson." },
                 style = MaterialTheme.typography.bodyMedium)
             Text("Tap to edit or correct", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
@@ -131,9 +136,9 @@ fun DashboardScreen(onLesson: (String) -> Unit) {
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
         }
 
-        val history = state.lessons.filter { it.status != LessonStatus.IN_PROGRESS }.asReversed().take(40)
+        val history = state.lessonsFor(lang).filter { it.status != LessonStatus.IN_PROGRESS }.asReversed().take(40)
         if (history.isNotEmpty()) {
-            SectionCard("Historial") {
+            SectionCard("History") {
                 history.forEachIndexed { i, l ->
                     if (i > 0) HorizontalDivider(Modifier.padding(vertical = 6.dp))
                     Column(Modifier.fillMaxWidth().clickable { onLesson(l.id) }.padding(vertical = 2.dp)) {
@@ -150,7 +155,7 @@ fun DashboardScreen(onLesson: (String) -> Unit) {
     }
 
     if (editingMemory) {
-        var text by remember { mutableStateOf(state.profile.memory) }
+        var text by remember { mutableStateOf(profile.memory) }
         AlertDialog(
             onDismissRequest = { editingMemory = false },
             title = { Text("Learner notes") },
@@ -158,7 +163,7 @@ fun DashboardScreen(onLesson: (String) -> Unit) {
                 OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth().height(320.dp))
             },
             confirmButton = {
-                TextButton(onClick = { scope.launch { app.repo.updateMemory(text) }; editingMemory = false }) { Text("Save") }
+                TextButton(onClick = { scope.launch { app.repo.updateMemory(lang, text) }; editingMemory = false }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { editingMemory = false }) { Text("Cancel") } },
         )

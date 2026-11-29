@@ -1,11 +1,12 @@
-# Profe: your personal AI Spanish tutor
+# Profe: your personal AI language tutor
 
-A private Android app for one learner (you). Profe is a Claude-powered tutor that remembers your progress between lessons, nudges you every day at the time you're most likely to practise, and has a home-screen widget showing your streak.
+An Android app with a Claude-powered tutor for any language (or several at once). It remembers your progress between lessons, nudges you every day at the time you're most likely to practise, and has a home-screen widget showing your streak.
 
 ## What it does
 
 | | |
 |---|---|
+| **Languages** | Pick one or more languages on first launch (Spanish, French, Italian, Portuguese, German, English, Japanese, Korean, Mandarin, and more, or type your own), each with a regional variety and your current level. Every language has its own tutor memory, words, mistakes and history; switch with the chips at the top. Your streak counts across all of them. Add or remove languages in Settings. |
 | **Lessons** | Each lesson starts with a quick survey: how much time you have (5–30 min) and what to talk about (personalized suggestions, *"No sé, sorpréndeme"*, or *Otro…* to type your own). Then you chat in Spanish, typing or by voice. |
 | **Tutoring style** | Conversation first, pitched just above your level. It makes short, selective corrections (`✏️` lines), offers more natural phrasings (`💡`), glosses new words in **bold**, and mixes in role-plays and mini challenges. It paces itself to your time budget and wraps up when time is up. |
 | **Memory** | After every lesson Claude writes a structured report. The app uses it to update your learner notes (goals, interests, weak spots), your estimated CEFR level, your recurring mistake patterns and your vocabulary deck. The next lesson's tutor reads all of this. You can read and edit the notes under *Progreso → Lo que Profe sabe de ti*. |
@@ -13,7 +14,7 @@ A private Android app for one learner (you). Profe is a Claude-powered tutor tha
 | **Smart reminders** | A daily notification goes out about 15 minutes before the time you usually practise. The time is learned from when you start lessons, when you tap reminders and when you snooze them ("Más tarde" = later). Recent days and the same kind of day (weekday vs weekend) count more. There's one follow-up nudge in the evening if you haven't practised, and quiet hours are respected. |
 | **Widget** | Home-screen widget (2×2, resizable) with your streak, whether today is done, a word of the day and minutes this week. Tap it to start a lesson. |
 | **Dashboard** | Streak, lessons, level, words learned, a 12-week activity heatmap, minutes per week, level trend, top mistakes, API spend vs budget, and full lesson history with transcripts. |
-| **Voice mode** | Speech-to-text in Spanish (your phone's recognizer) and read-aloud replies. Spanish is read with a dialect-matched Spanish voice and explanations with an English (explanation-language) voice. Symbols like "(" or "…" are never read out. |
+| **Voice mode** | Push-to-talk: hold the 🎤 while you speak and release when done (it keeps listening through pauses). Speech-to-text uses your phone's recognizer and read-aloud replies. Spanish is read with a dialect-matched Spanish voice and explanations with an English (explanation-language) voice. Symbols like "(" or "…" are never read out. |
 | **Tap a word** | Tap any Spanish word in a tutor message for a popup with its translation, dictionary form, a short note and an example. One tap adds it to your word deck. |
 | **Settings** | Model choice, your name, Spanish variety (Latin American, Mexican, Castilian, Rioplatense…), explanation language (or Spanish-only immersion), daily goal, reminders, speech speed, monthly budget, backup export/import. |
 

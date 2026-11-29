@@ -18,7 +18,7 @@ class LiveApiTest {
         assumeTrue(live)
         val client = TutorClient { "sk-ant-invalid-key-for-test" }
         val e = assertFailsWith<TutorException> {
-            client.reply(Models.HAIKU, listOf(Prompts.TUTOR_RULES, "notes"),
+            client.reply(Models.HAIKU, listOf(Prompts.tutorRules("Spanish"), "notes"),
                 listOf(ChatMessage(Speaker.STUDENT, Prompts.KICKOFF, 0, hidden = true)), onText = {})
         }
         assertEquals("Your API key was rejected. Check it in Settings.", e.message)
@@ -32,7 +32,7 @@ class LiveApiTest {
         val lesson = LessonRecord("t", 0, plannedMinutes = 5, topic = "Comida", model = model)
         val history = mutableListOf(ChatMessage(Speaker.STUDENT, Prompts.KICKOFF, 0, hidden = true))
         val state = AppState(lessons = listOf(lesson))
-        val system = listOf(Prompts.TUTOR_RULES, Prompts.lessonContext(state, lesson, java.time.ZonedDateTime.now(), emptyList()))
+        val system = listOf(Prompts.tutorRules("Spanish"), Prompts.lessonContext(state, lesson, java.time.ZonedDateTime.now(), emptyList()))
         val sb = StringBuilder()
         val r1 = client.reply(model, system, history, onText = { sb.append(it) })
         assertTrue(r1.text.isNotBlank()); assertEquals(r1.text, sb.toString().trim())
@@ -46,7 +46,7 @@ class LiveApiTest {
         val (report, usage) = client.report(model, state, lesson, history)
         println("REPORT: $report\nUSAGE: $usage")
         assertTrue(Stats.levelValue(report.estimatedLevel) != null)
-        val (info, lu) = client.lookup(model, "madrugar", "¿Te gusta madrugar los fines de semana?", "English", "Mexican")
+        val (info, lu) = client.lookup(model, "Spanish", "Mexican", "madrugar", "¿Te gusta madrugar los fines de semana?", "English")
         println("LOOKUP: $info\nUSAGE: $lu")
         assertTrue(info.translation.isNotBlank())
     }

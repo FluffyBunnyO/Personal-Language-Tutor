@@ -1,8 +1,15 @@
 package app.profe.ui
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.speech.RecognizerIntent
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.core.content.ContextCompat
+import app.profe.core.Languages
+import app.profe.speech.PushToTalk
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -86,10 +93,13 @@ fun LessonScreen(lessonId: String, onBack: () -> Unit, onFinished: (completed: B
     val remaining = lesson.plannedMinutes * 60 - (now - lesson.startedAt) / 1000
     val timeUp = remaining <= 0
 
+    val course = state.course(lesson.language)
+    val localeTag = Languages.localeTag(lesson.language, course.variety)
+
     // Read-aloud
     val tts = remember { Tts(context) }
     DisposableEffect(Unit) { onDispose { tts.shutdown() } }
-    tts.locale = Locale.forLanguageTag(Tts.localeTag(settings.dialect))
+    tts.locale = Locale.forLanguageTag(localeTag)
     tts.explanationLocale = Tts.explanationLocale(settings.explanationLanguage)
     val autoSpeak = lesson.voiceMode || settings.autoSpeak
     LaunchedEffect(vm.tutorReplies) {
@@ -98,24 +108,30 @@ fun LessonScreen(lessonId: String, onBack: () -> Unit, onFinished: (completed: B
         }
     }
 
-    // Speech-to-text via the system recognizer (no microphone permission needed by this app).
+    // Push-to-talk: hold the mic, release to stop.
     var input by rememberSaveable { mutableStateOf("") }
-    val stt = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        val heard = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (!heard.isNullOrBlank()) {
-            if (lesson.voiceMode) vm.send(heard) else input = (input + " " + heard).trim()
+    var recording by remember { mutableStateOf(false) }
+    var heard by remember { mutableStateOf("") }
+    val onHeard by rememberUpdatedState<(String) -> Unit> { text ->
+        recording = false
+        heard = ""
+        if (text.isNotBlank()) {
+            if (lesson.voiceMode) vm.send(text) else input = (input + " " + text).trim()
         }
     }
-    fun listen() {
-        tts.stop()
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Tts.localeTag(settings.dialect))
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Habla en español…")
-        try { stt.launch(intent) } catch (e: ActivityNotFoundException) {
-            Toast.makeText(context, "No speech recognizer found on this phone", Toast.LENGTH_LONG).show()
-        }
+    val ptt = remember {
+        PushToTalk(
+            context,
+            onUpdate = { heard = it },
+            onDone = { onHeard(it) },
+            onError = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
+        )
     }
+    DisposableEffect(Unit) { onDispose { ptt.destroy() } }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        Toast.makeText(context, if (granted) "Now hold the mic while you speak" else "Microphone permission is needed for voice input", Toast.LENGTH_LONG).show()
+    }
+    val micEnabled = !vm.busy && !vm.finishing
 
     LaunchedEffect(vm.outcome) { vm.outcome?.let { onFinished(it == LessonOutcome.COMPLETED) } }
 
@@ -143,7 +159,7 @@ fun LessonScreen(lessonId: String, onBack: () -> Unit, onFinished: (completed: B
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             actions = {
                 TextButton(onClick = { tts.stop(); vm.finish() }, enabled = !vm.finishing) {
-                    Text("Terminar", fontWeight = if (timeUp) FontWeight.Bold else FontWeight.Normal)
+                    Text("Finish", fontWeight = if (timeUp) FontWeight.Bold else FontWeight.Normal)
                 }
             },
             windowInsets = WindowInsets(0, 0, 0, 0),
@@ -161,7 +177,7 @@ fun LessonScreen(lessonId: String, onBack: () -> Unit, onFinished: (completed: B
         ) {
             item {
                 Text(
-                    "Tap any Spanish word for its meaning",
+                    "Tap any word for its meaning · hold 🎤 to talk",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth(),
@@ -190,7 +206,7 @@ fun LessonScreen(lessonId: String, onBack: () -> Unit, onFinished: (completed: B
             if (timeUp && !vm.finishing) {
                 item {
                     OutlinedButton(onClick = { tts.stop(); vm.finish() }, modifier = Modifier.fillMaxWidth()) {
-                        Text("⏰ ¡Tiempo! Terminar y guardar progreso")
+                        Text("⏰ Time's up! Finish and save progress")
                     }
                 }
             }
@@ -198,16 +214,57 @@ fun LessonScreen(lessonId: String, onBack: () -> Unit, onFinished: (completed: B
 
         WordLookupDialog(vm.lookup, onSpeak = { tts.speak(it, settings.speechRate) })
 
+        if (recording) {
+            Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text("🎙️ Listening… release to stop", style = MaterialTheme.typography.labelLarge)
+                    if (heard.isNotBlank()) Text(heard, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+
         Row(
             Modifier.fillMaxWidth().padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { listen() }, enabled = !vm.busy && !vm.finishing) { Text("🎤", fontSize = 22.sp) }
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            recording -> MaterialTheme.colorScheme.error
+                            micEnabled -> MaterialTheme.colorScheme.secondaryContainer
+                            else -> MaterialTheme.colorScheme.surfaceVariant
+                        }
+                    )
+                    .pointerInput(micEnabled, localeTag) {
+                        detectTapGestures(onPress = press@{
+                            if (!micEnabled) return@press
+                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                                return@press
+                            }
+                            tts.stop()
+                            heard = ""
+                            val pressedAt = System.currentTimeMillis()
+                            if (!ptt.start(localeTag)) return@press
+                            recording = true
+                            tryAwaitRelease()
+                            ptt.release()
+                            if (System.currentTimeMillis() - pressedAt < 400) {
+                                Toast.makeText(context, "Hold the mic while you speak, release when done", Toast.LENGTH_SHORT).show()
+                            }
+                        })
+                    },
+                contentAlignment = Alignment.Center,
+            ) { Text(if (recording) "⏺" else "🎤", fontSize = 22.sp) }
+            Spacer(Modifier.size(6.dp))
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text(if (lesson.voiceMode) "Tap 🎤 to speak, or type" else "Escribe en español…") },
+                placeholder = { Text(if (lesson.voiceMode) "Hold 🎤 to speak, or type" else "Write in ${lesson.language}…") },
                 maxLines = 5,
             )
             Spacer(Modifier.size(6.dp))

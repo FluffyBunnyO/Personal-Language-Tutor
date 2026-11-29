@@ -132,7 +132,7 @@ class TutorClient(private val apiKey: () -> String?) {
         val params = MessageCreateParams.builder()
             .model(model)
             .maxTokens(16000L)
-            .system(Prompts.REPORT_SYSTEM)
+            .system(Prompts.reportSystem(lesson.language))
             .outputConfig(
                 OutputConfig.builder()
                     .effort(OutputConfig.Effort.MEDIUM)
@@ -159,7 +159,9 @@ class TutorClient(private val apiKey: () -> String?) {
     }
 
     /** Tap-a-word lookup: a short structured answer at low effort. */
-    fun lookup(model: String, word: String, sentence: String, explanationLanguage: String, dialect: String): Pair<WordInfo, TokenUsage> = guarded {
+    fun lookup(
+        model: String, language: String, variety: String, word: String, sentence: String, explanationLanguage: String,
+    ): Pair<WordInfo, TokenUsage> = guarded {
         val params = MessageCreateParams.builder()
             .model(model)
             .maxTokens(2000L)
@@ -170,7 +172,7 @@ class TutorClient(private val apiKey: () -> String?) {
                     .format(JsonOutputFormat.builder().schema(schemaOf(Prompts.lookupSchema())).build())
                     .build()
             )
-            .addUserMessage(Prompts.lookupRequest(word, sentence, explanationLanguage, dialect))
+            .addUserMessage(Prompts.lookupRequest(language, variety, word, sentence, explanationLanguage))
             .withFallback(model)
             .build()
         val msg = client().messages().create(params)

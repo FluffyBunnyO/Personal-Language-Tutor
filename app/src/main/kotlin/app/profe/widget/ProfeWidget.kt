@@ -26,6 +26,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import app.profe.core.Languages
 import app.profe.core.Stats
 import app.profe.profe
 import app.profe.ui.MainActivity
@@ -70,10 +71,14 @@ class ProfeWidget : GlanceAppWidget() {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val streak = Stats.streak(state.lessons, today, zone)
-        val (es, en) = if (state.vocab.isNotEmpty()) {
-            val w = state.vocab[(today.toEpochDay() % state.vocab.size).toInt()]
-            w.spanish to w.english
-        } else starterWords[(today.toEpochDay() % starterWords.size).toInt()]
+        val lang = state.activeCourse?.language ?: ""
+        val deck = state.vocabFor(lang)
+        val (es, en) = when {
+            deck.isNotEmpty() -> deck[(today.toEpochDay() % deck.size).toInt()].let { it.spanish to it.english }
+            lang == "Spanish" -> starterWords[(today.toEpochDay() % starterWords.size).toInt()]
+            lang.isNotEmpty() -> "${Languages.flag(lang)} $lang" to "Words from your lessons will show up here"
+            else -> "Profe" to "Open the app to set up"
+        }
         val week = Stats.weeklyMinutes(state.lessons, today, zone, 1).single().second
         return WidgetData(streak.current, streak.doneToday, es, en, week)
     }
@@ -91,12 +96,12 @@ class ProfeWidget : GlanceAppWidget() {
         ) {
             Text("🔥 ${d.streak}", style = TextStyle(color = white, fontSize = 30.sp, fontWeight = FontWeight.Bold))
             Text(
-                if (d.streak == 1) "día de racha" else "días de racha",
+                "day streak",
                 style = TextStyle(color = soft, fontSize = 12.sp),
             )
             Spacer(GlanceModifier.height(6.dp))
             Text(
-                if (d.doneToday) "✅ ¡Hecho hoy!" else "📚 Toca para practicar",
+                if (d.doneToday) "✅ Done today!" else "📚 Tap to practise",
                 style = TextStyle(color = white, fontSize = 14.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1,
             )
@@ -104,7 +109,7 @@ class ProfeWidget : GlanceAppWidget() {
             Text(d.wordEs, style = TextStyle(color = white, fontSize = 13.sp, fontWeight = FontWeight.Medium), maxLines = 1)
             Text(d.wordEn, style = TextStyle(color = soft, fontSize = 11.sp), maxLines = 2)
             if (d.minutesThisWeek > 0) {
-                Text("${d.minutesThisWeek} min esta semana", style = TextStyle(color = soft, fontSize = 11.sp), maxLines = 1)
+                Text("${d.minutesThisWeek} min this week", style = TextStyle(color = soft, fontSize = 11.sp), maxLines = 1)
             }
         }
     }

@@ -49,5 +49,6 @@ class TutorTextTest {
         assertNull(TutorText.wordAt(t, 0)) // on "¿"
         assertEquals("niño", "un niño.".substring(TutorText.wordAt("un niño.", 5)!!))
         assertNull(TutorText.wordAt("", 0))
+        assertEquals("猫", "我的猫很可爱".substring(TutorText.wordAt("我的猫很可爱", 2)!!))
     }
 }

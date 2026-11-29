@@ -1,6 +1,8 @@
 package app.profe.core
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNames
 
 /** Who wrote a chat line. APP lines are hidden notes the app sends to the tutor (e.g. "time is up"). */
 @Serializable
@@ -29,8 +31,14 @@ data class TokenUsage(
 @Serializable
 enum class LessonStatus { IN_PROGRESS, COMPLETED, ABANDONED }
 
+/** Field names are historical (stored data); the report schema uses "term"/"meaning", accepted via @JsonNames. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
-data class VocabSuggestion(val spanish: String, val english: String, val example: String)
+data class VocabSuggestion(
+    @JsonNames("term") val spanish: String,
+    @JsonNames("meaning") val english: String,
+    val example: String,
+)
 
 @Serializable
 data class MistakeNote(val pattern: String, val correction: String, val example: String)
@@ -67,6 +75,8 @@ data class LessonRecord(
     val plannedMinutes: Int,
     val topic: String,
     val model: String,
+    /** Defaults to Spanish only so data from before multi-language support decodes correctly. */
+    val language: String = "Spanish",
     val voiceMode: Boolean = false,
     val status: LessonStatus = LessonStatus.IN_PROGRESS,
     val report: LessonReport? = null,
@@ -93,6 +103,7 @@ data class SrsState(
     val dueAt: Long = 0,
 )
 
+/** A deck card. `spanish` holds the target-language term (historical name), `english` its meaning. */
 @Serializable
 data class VocabItem(
     val id: String,
@@ -101,6 +112,7 @@ data class VocabItem(
     val example: String = "",
     val addedAt: Long,
     val srs: SrsState = SrsState(),
+    val language: String = "Spanish",
 )
 
 @Serializable
@@ -111,6 +123,7 @@ data class MistakeRecord(
     val count: Int = 1,
     val firstSeen: Long,
     val lastSeen: Long,
+    val language: String = "Spanish",
 )
 
 @Serializable
@@ -133,11 +146,23 @@ enum class SignalType { LESSON_STARTED, NOTIFICATION_TAPPED, SNOOZED, DISMISSED 
 @Serializable
 data class ReminderSignal(val at: Long, val type: SignalType)
 
+/** A language being learned. */
+@Serializable
+data class Course(
+    val language: String,
+    val variety: String = "",
+    /** Self-reported at setup; guides the first lesson. */
+    val startingLevel: String = "",
+)
+
 @Serializable
 data class Settings(
     val learnerName: String = "",
+    val courses: List<Course> = emptyList(),
+    val activeLanguage: String = "",
     val model: String = Models.DEFAULT,
     val explanationLanguage: String = "English",
+    /** Legacy (single-language versions); migrated into the Spanish course. */
     val dialect: String = "Latin American (neutral)",
     val adaptiveReminders: Boolean = true,
     /** Minutes after midnight. Used until the app has learned your habits (or if adaptive is off). */
@@ -155,12 +180,54 @@ data class Settings(
 data class AppState(
     val version: Int = 1,
     val settings: Settings = Settings(),
+    /** Legacy single-language profile; migrated into [profiles]. */
     val profile: LearnerProfile = LearnerProfile(),
+    /** Learner notes/level per language. */
+    val profiles: Map<String, LearnerProfile> = emptyMap(),
     val lessons: List<LessonRecord> = emptyList(),
     val vocab: List<VocabItem> = emptyList(),
     val mistakes: List<MistakeRecord> = emptyList(),
     val signals: List<ReminderSignal> = emptyList(),
 ) {
-    val activeLesson: LessonRecord? get() = lessons.lastOrNull { it.status == LessonStatus.IN_PROGRESS }
+    val needsOnboarding: Boolean get() = settings.courses.isEmpty()
+
+    val activeCourse: Course?
+        get() = settings.courses.firstOrNull { it.language == settings.activeLanguage } ?: settings.courses.firstOrNull()
+
+    fun course(language: String): Course =
+        settings.courses.firstOrNull { it.language == language } ?: Course(language)
+
+    fun profileFor(language: String): LearnerProfile = profiles[language] ?: LearnerProfile()
+    fun lessonsFor(language: String) = lessons.filter { it.language == language }
+    fun completedFor(language: String) = lessons.filter { it.language == language && it.status == LessonStatus.COMPLETED }
+    fun vocabFor(language: String) = vocab.filter { it.language == language }
+    fun mistakesFor(language: String) = mistakes.filter { it.language == language }
+    fun activeLesson(language: String): LessonRecord? =
+        lessons.lastOrNull { it.language == language && it.status == LessonStatus.IN_PROGRESS }
+
     val completedLessons: List<LessonRecord> get() = lessons.filter { it.status == LessonStatus.COMPLETED }
+
+    companion object {
+        const val CURRENT_VERSION = 2
+
+        /** Upgrades data written by older app versions. */
+        fun migrate(s: AppState): AppState {
+            var st = s
+            if (st.version < 2) {
+                val hadSpanish = st.lessons.isNotEmpty() || st.vocab.isNotEmpty() || st.profile.memory.isNotBlank()
+                if (hadSpanish && st.settings.courses.isEmpty()) {
+                    st = st.copy(
+                        settings = st.settings.copy(
+                            courses = listOf(Course("Spanish", st.settings.dialect)),
+                            activeLanguage = "Spanish",
+                        ),
+                        profiles = st.profiles + ("Spanish" to st.profile),
+                        profile = LearnerProfile(),
+                    )
+                }
+                st = st.copy(version = 2)
+            }
+            return st
+        }
+    }
 }

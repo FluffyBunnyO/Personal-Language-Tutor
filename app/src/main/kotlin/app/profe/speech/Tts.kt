@@ -2,11 +2,12 @@ package app.profe.speech
 
 import android.content.Context
 import android.speech.tts.TextToSpeech
+import app.profe.core.Languages
 import app.profe.core.TutorText
 import java.util.Locale
 
 /**
- * Reads tutor messages aloud. Spanish parts use a Spanish voice matching the chosen dialect;
+ * Reads tutor messages aloud. Target-language parts use a voice matching the course's language and variety;
  * parts the tutor tagged as explanation (<exp>…</exp>) use a voice for the explanation language.
  * Symbols like "(", "…" or emoji are stripped so they aren't read out.
  */
@@ -44,23 +45,10 @@ class Tts(context: Context) : TextToSpeech.OnInitListener {
     fun shutdown() = tts.shutdown()
 
     companion object {
-        fun localeTag(dialect: String): String = when {
-            dialect.contains("Spain", true) -> "es-ES"
-            dialect.contains("Argentin", true) -> "es-AR"
-            dialect.contains("Colombia", true) -> "es-CO"
-            dialect.contains("Caribbean", true) -> "es-US"
-            else -> "es-MX"
-        }
+        /** Voice for the target language + variety. */
+        fun localeFor(language: String, variety: String): Locale = Locale.forLanguageTag(Languages.localeTag(language, variety))
 
-        /** Voice for the explanation language setting, e.g. "English" → en-US, "French" → fr. */
-        fun explanationLocale(language: String): Locale {
-            val l = language.trim()
-            if (l.isEmpty() || l.contains("english", true)) return Locale.US
-            if (l.contains("spanish", true)) return Locale.forLanguageTag("es")
-            return Locale.getAvailableLocales()
-                .firstOrNull { it.getDisplayLanguage(Locale.ENGLISH).equals(l, ignoreCase = true) }
-                ?.let { Locale.forLanguageTag(it.language) }
-                ?: Locale.US
-        }
+        /** Voice for the explanation language setting, e.g. "English" → en-US. */
+        fun explanationLocale(language: String): Locale = Locale.forLanguageTag(Languages.explanationLocaleTag(language))
     }
 }

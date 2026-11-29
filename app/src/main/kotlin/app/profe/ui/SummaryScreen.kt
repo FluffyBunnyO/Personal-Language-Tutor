@@ -55,29 +55,29 @@ fun SummaryScreen(lessonId: String, onDone: () -> Unit) {
         ) {
             Text("🎉", style = MaterialTheme.typography.displayMedium, modifier = Modifier.align(Alignment.CenterHorizontally))
             Text(
-                lesson.report?.encouragement?.ifBlank { null } ?: "¡Buen trabajo!",
+                lesson.report?.encouragement?.ifBlank { null } ?: "Great work!",
                 style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
             )
             Text(
-                "🔥 ${streak.current} ${if (streak.current == 1) "día" else "días"} de racha · ${lesson.minutes} min",
+                "🔥 ${streak.current}-day streak · ${lesson.minutes} min",
                 textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
             )
             ReportBody(lesson)
         }
-        Button(onClick = onDone, modifier = Modifier.fillMaxWidth().padding(16.dp).height(56.dp)) { Text("Listo") }
+        Button(onClick = onDone, modifier = Modifier.fillMaxWidth().padding(16.dp).height(56.dp)) { Text("Done") }
     }
 }
 
 @Composable
 fun ReportBody(lesson: LessonRecord) {
     val r = lesson.report ?: return
-    SectionCard("Resumen") { Text(r.summary) }
+    SectionCard("Summary") { Text(r.summary) }
     if (r.highlights.isNotEmpty()) {
-        SectionCard("Lo que hiciste bien") { r.highlights.forEach { Text("✓ $it") } }
+        SectionCard("What went well") { r.highlights.forEach { Text("✓ $it") } }
     }
     if (r.newVocabulary.isNotEmpty()) {
-        SectionCard("Palabras nuevas (added to your deck)") {
+        SectionCard("New words (added to your deck)") {
             r.newVocabulary.forEachIndexed { i, v ->
                 if (i > 0) HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 Text(v.spanish, fontWeight = FontWeight.SemiBold)
@@ -87,7 +87,7 @@ fun ReportBody(lesson: LessonRecord) {
         }
     }
     if (r.mistakes.isNotEmpty()) {
-        SectionCard("Para practicar") {
+        SectionCard("To practise") {
             r.mistakes.forEachIndexed { i, m ->
                 if (i > 0) HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 Text(m.pattern, fontWeight = FontWeight.SemiBold)
@@ -96,7 +96,7 @@ fun ReportBody(lesson: LessonRecord) {
             }
         }
     }
-    SectionCard("Nivel estimado: ${r.estimatedLevel}") {
+    SectionCard("Estimated level: ${r.estimatedLevel}") {
         if (r.suggestedTopics.isNotEmpty()) Text("Next time: " + r.suggestedTopics.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
     }
 }
@@ -115,7 +115,7 @@ fun LessonDetailScreen(lessonId: String, onBack: () -> Unit) {
     val lookup = remember(lessonId) { WordLookup(app, lessonId, scope) }
     val tts = remember { Tts(context) }
     DisposableEffect(Unit) { onDispose { tts.shutdown() } }
-    tts.locale = Locale.forLanguageTag(Tts.localeTag(state.settings.dialect))
+    tts.locale = Tts.localeFor(lesson?.language ?: "Spanish", state.course(lesson?.language ?: "Spanish").variety)
     tts.explanationLocale = Tts.explanationLocale(state.settings.explanationLanguage)
     WordLookupDialog(lookup, onSpeak = { tts.speak(it, state.settings.speechRate) })
     Column(Modifier.fillMaxSize()) {
@@ -136,10 +136,10 @@ fun LessonDetailScreen(lessonId: String, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
             )
             ReportBody(lesson)
-            SectionCard("Conversación") {
+            SectionCard("Conversation") {
                 transcript.forEach { m ->
                     Text(
-                        (if (m.speaker == Speaker.TUTOR) "Profe: " else "Tú: "),
+                        (if (m.speaker == Speaker.TUTOR) "Profe: " else "You: "),
                         fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall,
                     )
                     if (m.speaker == Speaker.TUTOR) {

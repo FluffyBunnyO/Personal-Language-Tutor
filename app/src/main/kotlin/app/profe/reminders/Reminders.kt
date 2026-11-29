@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.profe.R
+import app.profe.core.Languages
 import app.profe.core.ReminderPlanner
 import app.profe.core.SignalType
 import app.profe.profe
@@ -82,20 +83,22 @@ object Reminders {
         val streak = repo.streak()
         if (streak.doneToday && !force) return
         val state = repo.state.value
+        val lang = state.activeCourse?.language ?: return
+        val flag = Languages.flag(lang)
         val name = state.settings.learnerName.trim()
-        val hola = if (name.isNotEmpty()) "¡Hola, $name!" else "¡Hola!"
-        val topic = state.profile.suggestedTopics.randomOrNull()
-        val due = repo.dueWords().size
+        val hi = if (name.isNotEmpty()) "Hi $name!" else "Hi!"
+        val topic = state.profileFor(lang).suggestedTopics.randomOrNull()
+        val due = repo.dueWords(lang).size
 
         val (title, text) = when {
-            followUp && streak.current > 0 -> "🔥 Tu racha de ${streak.current} días te espera" to "Todavía estás a tiempo. Incluso 5 minutos cuentan."
-            followUp -> "Todavía estás a tiempo ⏳" to "Una conversación cortita y listo. ¿5 minutos?"
-            streak.current >= 2 -> "🔥 ${streak.current} días seguidos" to "$hola Mantén la racha con la lección de hoy."
-            topic != null -> "$hola ¿Practicamos? 💬" to "Idea para hoy: $topic"
-            due > 0 -> "$hola Tienes $due palabras para repasar" to "Tu profe las usará en la conversación de hoy."
+            followUp && streak.current > 0 -> "🔥 Your ${streak.current}-day streak is waiting" to "There's still time. Even 5 minutes counts."
+            followUp -> "Still time for a quick lesson ⏳" to "A short conversation and you're done for today."
+            streak.current >= 2 -> "🔥 ${streak.current} days in a row" to "$hi Keep it going with today's $lang lesson."
+            topic != null -> "$hi Ready for some $lang? $flag" to "Idea for today: $topic"
+            due > 0 -> "$hi $due $lang words to review" to "Profe will use them in today's conversation."
             else -> listOf(
-                "¿Un ratito de español? ☕" to "Tu profe te espera. ¿10 minutos hoy?",
-                "$hola Es hora de tu lección 🇪🇸" to "Una conversación corta y listo.",
+                "Time for your $lang lesson $flag" to "Your tutor is waiting. 10 minutes today?",
+                "$hi A little $lang today? ☕" to "One short conversation keeps you moving.",
             ).random()
         }
 
@@ -115,8 +118,8 @@ object Reminders {
             .setContentIntent(open)
             .setAutoCancel(true)
             .setDeleteIntent(broadcast(context, ACTION_DISMISS, 13))
-            .addAction(0, "Empezar", open)
-            .addAction(0, "Más tarde (1 h)", broadcast(context, ACTION_SNOOZE, 14))
+            .addAction(0, "Start", open)
+            .addAction(0, "Later (1 h)", broadcast(context, ACTION_SNOOZE, 14))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .build()
         NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)

@@ -57,7 +57,7 @@ fun tutorLine(line: String, expColor: Color): AnnotatedString = buildAnnotatedSt
     }
 }
 
-/** Text where tapping a Spanish word reports the word and its character range. */
+/** Text where tapping a word (outside <exp> parts) reports the word and its character range. */
 @Composable
 fun TappableText(
     text: AnnotatedString,
@@ -111,6 +111,13 @@ class WordLookup(private val app: ProfeApp, private val lessonId: String?, priva
     private val cache = mutableMapOf<String, WordInfo>()
     private var job: Job? = null
 
+    /** The lesson's language (falls back to the active course). */
+    private val language: String
+        get() {
+            val st = app.repo.state.value
+            return st.lessons.firstOrNull { it.id == lessonId }?.language ?: st.activeCourse?.language ?: "Spanish"
+        }
+
     fun open(t: Target) {
         job?.cancel()
         target = t
@@ -118,20 +125,22 @@ class WordLookup(private val app: ProfeApp, private val lessonId: String?, priva
         error = null
         added = false
         loading = false
-        val deck = app.repo.state.value.vocab.firstOrNull { ProfeRepository.norm(it.spanish) == ProfeRepository.norm(t.word) }
+        val lang = language
+        val deck = app.repo.state.value.vocabFor(lang).firstOrNull { ProfeRepository.norm(it.spanish) == ProfeRepository.norm(t.word) }
         if (deck != null) {
             info = WordInfo(word = t.word, lemma = deck.spanish, translation = deck.english, example = deck.example,
                 explanation = "Already in your word deck.")
             return
         }
-        val key = t.word.lowercase() + "|" + t.sentence
+        val key = lang + "|" + t.word.lowercase() + "|" + t.sentence
         cache[key]?.let { info = it; return }
         loading = true
         job = scope.launch {
             try {
-                val s = app.repo.state.value.settings
+                val st = app.repo.state.value
+                val s = st.settings
                 val (result, usage) = withContext(Dispatchers.IO) {
-                    app.tutor.lookup(s.model, t.word, t.sentence, s.explanationLanguage, s.dialect)
+                    app.tutor.lookup(s.model, lang, st.course(lang).variety, t.word, t.sentence, s.explanationLanguage)
                 }
                 cache[key] = result
                 lessonId?.let { app.repo.addUsage(it, s.model, usage) }
@@ -155,13 +164,13 @@ class WordLookup(private val app: ProfeApp, private val lessonId: String?, priva
 
     fun isInDeck(): Boolean {
         val i = info ?: return false
-        val vocab = app.repo.state.value.vocab
+        val vocab = app.repo.state.value.vocabFor(language)
         return vocab.any { ProfeRepository.norm(it.spanish) == ProfeRepository.norm(i.lemma.ifBlank { i.word }) }
     }
 
     suspend fun addToDeck() {
         val i = info ?: return
-        app.repo.addWord(i.lemma.ifBlank { i.word }, i.translation, i.example)
+        app.repo.addWord(language, i.lemma.ifBlank { i.word }, i.translation, i.example)
         added = true
     }
 }

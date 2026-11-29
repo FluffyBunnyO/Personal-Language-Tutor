@@ -23,20 +23,22 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.profe.ProfeApp
 import app.profe.profe
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
-    Tab("home", "Hoy", Icons.Filled.Home),
-    Tab("progress", "Progreso", Icons.Filled.DateRange),
-    Tab("words", "Palabras", Icons.Filled.Star),
-    Tab("settings", "Ajustes", Icons.Filled.Settings),
+    Tab("home", "Today", Icons.Filled.Home),
+    Tab("progress", "Progress", Icons.Filled.DateRange),
+    Tab("words", "Words", Icons.Filled.Star),
+    Tab("settings", "Settings", Icons.Filled.Settings),
 )
 
 fun NavHostController.openLessonFlow(app: ProfeApp) {
-    val active = app.repo.state.value.activeLesson
+    val state = app.repo.state.value
+    val active = state.activeCourse?.let { state.activeLesson(it.language) }
     navigate(if (active != null) "lesson/${active.id}" else "survey") { launchSingleTop = true }
 }
 
@@ -53,6 +55,11 @@ fun ProfeNavHost(activity: MainActivity) {
     }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
+    val appState by app.repo.state.collectAsStateWithLifecycle()
+    if (appState.needsOnboarding) {
+        OnboardingScreen()
+        return
+    }
 
     Scaffold(
         bottomBar = {

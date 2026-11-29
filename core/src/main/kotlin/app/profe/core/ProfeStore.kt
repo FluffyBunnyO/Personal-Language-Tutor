@@ -27,13 +27,13 @@ class ProfeStore(private val dir: File) {
     private fun load(): AppState {
         dir.mkdirs()
         transcriptsDir.mkdirs()
-        if (!stateFile.exists()) return AppState()
+        if (!stateFile.exists()) return AppState(version = AppState.CURRENT_VERSION)
         return try {
-            json.decodeFromString(AppState.serializer(), stateFile.readText())
+            AppState.migrate(json.decodeFromString(AppState.serializer(), stateFile.readText()))
         } catch (e: Exception) {
             // Keep the unreadable file for manual recovery instead of silently overwriting it.
             stateFile.copyTo(File(dir, "state.corrupt-${System.currentTimeMillis()}.json"), overwrite = true)
-            AppState()
+            AppState(version = AppState.CURRENT_VERSION)
         }
     }
 
@@ -79,7 +79,8 @@ class ProfeStore(private val dir: File) {
     }
 
     suspend fun importBundle(text: String) {
-        val bundle = json.decodeFromString(Bundle.serializer(), text)
+        val decoded = json.decodeFromString(Bundle.serializer(), text)
+        val bundle = decoded.copy(state = AppState.migrate(decoded.state))
         mutex.withLock {
             transcriptsDir.listFiles()?.forEach { it.delete() }
             bundle.transcripts.forEach { (id, msgs) ->

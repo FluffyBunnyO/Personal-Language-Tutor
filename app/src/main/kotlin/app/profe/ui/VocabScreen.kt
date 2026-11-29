@@ -47,29 +47,35 @@ import kotlinx.coroutines.launch
 @Composable
 fun VocabScreen() {
     var tab by remember { mutableIntStateOf(0) }
+    val app = LocalContext.current.profe
+    val scope = rememberCoroutineScope()
+    val state by app.repo.state.collectAsStateWithLifecycle()
+    val lang = state.activeCourse?.language ?: return
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Palabras", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Words", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        CourseChips(state) { l -> scope.launch { app.repo.setActiveLanguage(l); app.onProgressChanged() } }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-            FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Repasar") })
-            FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Todas") })
+            FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Review") })
+            FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("All words") })
         }
-        if (tab == 0) Review() else AllWords()
+        // key: restart the review session when switching language
+        androidx.compose.runtime.key(lang) { if (tab == 0) Review(lang) else AllWords(lang) }
     }
 }
 
 @Composable
-private fun Review() {
+private fun Review(lang: String) {
     val context = LocalContext.current
     val app = context.profe
     val scope = rememberCoroutineScope()
     val state by app.repo.state.collectAsStateWithLifecycle()
     // Snapshot the queue when the session starts so cards don't reshuffle while reviewing.
-    var queue by remember { mutableStateOf(app.repo.dueWords(50).map { it.id }) }
+    var queue by remember { mutableStateOf(app.repo.dueWords(lang, 50).map { it.id }) }
     var revealed by remember { mutableStateOf(false) }
     var done by remember { mutableIntStateOf(0) }
     val tts = remember { Tts(context) }
     DisposableEffect(Unit) { onDispose { tts.shutdown() } }
-    tts.locale = Locale.forLanguageTag(Tts.localeTag(state.settings.dialect))
+    tts.locale = Tts.localeFor(lang, state.course(lang).variety)
 
     val current = queue.firstOrNull()?.let { id -> state.vocab.firstOrNull { it.id == id } }
     if (current == null) {
@@ -77,11 +83,11 @@ private fun Review() {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (done > 0) "🎉" else "✨", style = MaterialTheme.typography.displaySmall)
                 Text(
-                    if (done > 0) "¡Listo! $done reviewed." else if (state.vocab.isEmpty()) "Your deck fills up automatically with new words from your lessons." else "Nothing due right now. ¡Bien hecho!",
+                    if (done > 0) "Done! $done reviewed." else if (state.vocabFor(lang).isEmpty()) "Your deck fills up automatically with new words from your lessons." else "Nothing due right now. Nice work!",
                     textAlign = TextAlign.Center,
                 )
-                if (state.vocab.isNotEmpty()) {
-                    TextButton(onClick = { queue = app.repo.dueWords(50).map { it.id }; done = 0 }) { Text("Check again") }
+                if (state.vocabFor(lang).isNotEmpty()) {
+                    TextButton(onClick = { queue = app.repo.dueWords(lang, 50).map { it.id }; done = 0 }) { Text("Check again") }
                 }
             }
         }
@@ -100,7 +106,7 @@ private fun Review() {
         Text("${queue.size} to go", style = MaterialTheme.typography.labelMedium)
         SectionCard(modifier = Modifier.heightIn(min = 220.dp)) {
             Text(current.spanish, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            TextButton(onClick = { tts.speak(current.spanish, state.settings.speechRate) }) { Text("🔊 Escuchar") }
+            TextButton(onClick = { tts.speak(current.spanish, state.settings.speechRate) }) { Text("🔊 Listen") }
             if (revealed) {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text(current.english, style = MaterialTheme.typography.titleMedium)
@@ -111,29 +117,29 @@ private fun Review() {
             }
         }
         if (!revealed) {
-            Button(onClick = { revealed = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Mostrar") }
+            Button(onClick = { revealed = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Show") }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = { grade(Grade.AGAIN) }, Modifier.weight(1f)) { Text("Otra vez") }
-                OutlinedButton(onClick = { grade(Grade.HARD) }, Modifier.weight(1f)) { Text("Difícil") }
-                Button(onClick = { grade(Grade.GOOD) }, Modifier.weight(1f)) { Text("Bien") }
+                OutlinedButton(onClick = { grade(Grade.AGAIN) }, Modifier.weight(1f)) { Text("Again") }
+                OutlinedButton(onClick = { grade(Grade.HARD) }, Modifier.weight(1f)) { Text("Hard") }
+                Button(onClick = { grade(Grade.GOOD) }, Modifier.weight(1f)) { Text("Good") }
                 Button(
                     onClick = { grade(Grade.EASY) }, Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
-                ) { Text("Fácil") }
+                ) { Text("Easy") }
             }
         }
     }
 }
 
 @Composable
-private fun AllWords() {
+private fun AllWords(lang: String) {
     val app = LocalContext.current.profe
     val scope = rememberCoroutineScope()
     val state by app.repo.state.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
-    val words = state.vocab.asReversed().filter {
+    val words = state.vocabFor(lang).asReversed().filter {
         query.isBlank() || it.spanish.contains(query, true) || it.english.contains(query, true)
     }
     Column(Modifier.fillMaxSize()) {
@@ -142,7 +148,7 @@ private fun AllWords() {
                 modifier = Modifier.weight(1f), singleLine = true)
             TextButton(onClick = { adding = true }) { Text("+ Add") }
         }
-        Text("${state.vocab.size} words · ${state.vocab.count { Srs.isLearned(it.srs) }} learned",
+        Text("${state.vocabFor(lang).size} words · ${state.vocabFor(lang).count { Srs.isLearned(it.srs) }} learned",
             style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(vertical = 6.dp))
         LazyColumn(Modifier.weight(1f)) {
             items(words, key = { it.id }) { w ->
@@ -165,13 +171,13 @@ private fun AllWords() {
             title = { Text("Add a word") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(es, { es = it }, label = { Text("Español") }, singleLine = true)
+                    OutlinedTextField(es, { es = it }, label = { Text(lang) }, singleLine = true)
                     OutlinedTextField(en, { en = it }, label = { Text("Meaning") }, singleLine = true)
                 }
             },
             confirmButton = {
                 TextButton(enabled = es.isNotBlank() && en.isNotBlank(), onClick = {
-                    scope.launch { app.repo.addWord(es, en) }
+                    scope.launch { app.repo.addWord(lang, es, en) }
                     adding = false
                 }) { Text("Add") }
             },
