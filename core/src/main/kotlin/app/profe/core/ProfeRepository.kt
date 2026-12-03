@@ -11,8 +11,10 @@ class ProfeRepository(
     val state get() = store.state
 
     suspend fun startLesson(
-        plannedMinutes: Int, topic: String, voiceMode: Boolean, language: String, guided: Boolean = false,
+        plannedMinutes: Int, topic: String, voiceMode: Boolean, language: String,
+        style: String = LessonStyle.CONVERSATION,
     ): LessonRecord {
+        val guided = style == LessonStyle.GUIDED
         val now = clock()
         val lesson = LessonRecord(
             id = UUID.randomUUID().toString(),
@@ -23,6 +25,7 @@ class ProfeRepository(
             language = language,
             voiceMode = voiceMode,
             guided = guided,
+            practice = style == LessonStyle.PRACTICE,
         )
         store.update { s ->
             // One lesson in progress per language; an older unfinished one is marked abandoned.
@@ -31,7 +34,7 @@ class ProfeRepository(
             }
             s.copy(
                 // Remember the chosen style for next time.
-                settings = s.settings.copy(courses = s.settings.courses.map { if (it.language == language) it.copy(guided = guided) else it }),
+                settings = s.settings.copy(courses = s.settings.courses.map { if (it.language == language) it.copy(guided = guided, style = style) else it }),
                 lessons = lessons + lesson,
                 signals = ReminderPlanner.pruneSignals(s.signals, now) + ReminderSignal(now, SignalType.LESSON_STARTED),
             )
@@ -63,6 +66,19 @@ class ProfeRepository(
 
     suspend fun completeLesson(lessonId: String, report: LessonReport) =
         store.update { applyReport(it, lessonId, report, clock()) }
+
+    /** Saves a finished practice set: transcript lines for history, then results into mistakes / deck / streak. */
+    suspend fun completePractice(lessonId: String, set: PracticeSet, results: List<ExerciseResult>) {
+        set.exercises.zip(results).forEach { (e, r) ->
+            val t = clock()
+            store.appendMessage(lessonId, ChatMessage(Speaker.TUTOR, Practice.describe(e), t))
+            val answer = if (e.type == ExerciseType.MATCH_PAIRS) "${if (r.mistakes == 0) "no" else r.mistakes} wrong tries" else r.response
+            val shown = (if (r.correct) "✓ " else "✗ ") + answer +
+                if (!r.correct && e.type != ExerciseType.MATCH_PAIRS) "  (answer: ${Practice.spokenAnswer(e).ifBlank { e.answer }})" else ""
+            store.appendMessage(lessonId, ChatMessage(Speaker.STUDENT, shown, t))
+        }
+        store.update { Practice.apply(it, lessonId, set, results, clock()) }
+    }
 
     suspend fun abandonLesson(lessonId: String) = store.update { s ->
         s.copy(lessons = s.lessons.map {

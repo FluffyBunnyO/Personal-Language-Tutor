@@ -96,8 +96,10 @@ fun ReportBody(lesson: LessonRecord) {
             }
         }
     }
-    SectionCard("Estimated level: ${r.estimatedLevel}") {
-        if (r.suggestedTopics.isNotEmpty()) Text("Next time: " + r.suggestedTopics.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+    if (!lesson.practice && (r.estimatedLevel.isNotBlank() || r.suggestedTopics.isNotEmpty())) {
+        SectionCard(if (r.estimatedLevel.isNotBlank()) "Estimated level: ${r.estimatedLevel}" else "Next time") {
+            if (r.suggestedTopics.isNotEmpty()) Text("Next time: " + r.suggestedTopics.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 

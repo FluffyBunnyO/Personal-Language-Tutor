@@ -184,6 +184,33 @@ class TutorClient(private val apiKey: () -> String?) {
         info to msg.usage().toTokenUsage()
     }
 
+    /** Generates a practice set in one structured-output call (validated and shuffled before use). */
+    fun practiceSet(model: String, language: String, request: String): Pair<PracticeSet, TokenUsage> = guarded {
+        val params = MessageCreateParams.builder()
+            .model(model)
+            .maxTokens(16000L)
+            .system(Prompts.practiceSystem(language))
+            .outputConfig(
+                OutputConfig.builder()
+                    .effort(OutputConfig.Effort.MEDIUM)
+                    .format(JsonOutputFormat.builder().schema(schemaOf(Prompts.practiceSchema())).build())
+                    .build()
+            )
+            .addUserMessage(request)
+            .withFallback(model)
+            .build()
+        val msg = client().messages().create(params)
+        if (msg.stopReason().orElse(null) == StopReason.REFUSAL) throw TutorException("Claude declined to create this practice set.")
+        val raw = try {
+            json.decodeFromString(PracticeSet.serializer(), msg.text())
+        } catch (e: Exception) {
+            throw TutorException("The practice set came back malformed. Try again.", e)
+        }
+        val set = Practice.sanitize(raw)
+        if (set.exercises.size < 3) throw TutorException("The practice set came back incomplete. Try again.")
+        set to msg.usage().toTokenUsage()
+    }
+
     private fun schemaOf(map: Map<String, Any>): JsonOutputFormat.Schema =
         JsonOutputFormat.Schema.builder().apply { map.forEach { (k, v) -> putAdditionalProperty(k, JsonValue.from(v)) } }.build()
 

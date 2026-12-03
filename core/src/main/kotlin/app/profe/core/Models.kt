@@ -80,6 +80,8 @@ data class LessonRecord(
     val voiceMode: Boolean = false,
     /** Guided beginner mode: the tutor asks multiple-choice questions instead of open conversation. */
     val guided: Boolean = false,
+    /** A practice set (Duolingo-style exercises) rather than a conversation. */
+    val practice: Boolean = false,
     val status: LessonStatus = LessonStatus.IN_PROGRESS,
     val report: LessonReport? = null,
     val usage: TokenUsage = TokenUsage(),
@@ -157,7 +159,18 @@ data class Course(
     val startingLevel: String = "",
     /** Last lesson style chosen for this language (guided multiple-choice vs conversation). */
     val guided: Boolean = false,
-)
+    /** Last lesson style: one of [LessonStyle]; blank in older data (then [guided] decides). */
+    val style: String = "",
+) {
+    val lastStyle: String get() = style.ifBlank { if (guided) LessonStyle.GUIDED else LessonStyle.CONVERSATION }
+}
+
+object LessonStyle {
+    const val CONVERSATION = "conversation"
+    const val GUIDED = "guided"
+    const val PRACTICE = "practice"
+}
+
 
 @Serializable
 data class Settings(

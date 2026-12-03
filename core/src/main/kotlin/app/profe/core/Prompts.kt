@@ -223,4 +223,86 @@ Plain text only: no markdown, no tags.
         )
         return mapOf("type" to "object", "additionalProperties" to false, "required" to props.keys.toList(), "properties" to props)
     }
+
+    // ---- Practice sets (Duolingo-style exercises) --------------------------------------------------
+
+    fun practiceSystem(language: String) = """
+You create short interactive practice sets for a $language learner in a mobile app, in the style of Duolingo lessons. The app renders each exercise natively and grades the answers itself, so every answer must be exactly right and unambiguous.
+
+Exercise types. Fill only the fields a type uses; leave the others as an empty string or empty list.
+- multiple_choice: instruction (explanation language, e.g. "Choose the correct translation"); prompt = the word, sentence or question (either language); options = 3 or 4 choices; answer = exactly the text of the one correct option.
+- fill_blank: instruction (e.g. "Choose the missing word"); prompt = a natural $language sentence with exactly one blank written as ___ (three underscores); options = 3 or 4 words or forms; answer = the correct option, exactly.
+- word_tiles: instruction (e.g. "Translate this sentence"); prompt = a short sentence in the explanation language; answer = its natural $language translation, at most 8 words; tiles = every word of the answer as a separate tile (no punctuation, same spelling and capitalisation as in the answer) plus 2 to 4 plausible distractor words.
+- match_pairs: instruction (e.g. "Match the pairs"); pairs = 4 or 5 pairs of a $language term and its short meaning in the explanation language; terms and meanings must each be unique.
+- listen_choose: instruction (e.g. "What do you hear?"); audio = a short $language word or sentence the app reads aloud; options = 3 or 4 $language texts, one of them exactly equal to audio, the others similar-sounding or similar-looking; answer = audio.
+
+Rules:
+- Use at least three different types, never more than two of the same type in a row, and include at least one match_pairs and one listen_choose when the set has 6 or more exercises.
+- Pitch everything at the learner's level. Start easy and ramp up gently. For beginners keep sentences very short.
+- Build the set around the requested topic or focus, recycle the learner's review words, and target their recurring mistakes.
+- Only one option may be correct. Distractors are plausible but clearly wrong for someone who knows the answer.
+- explanation: one short sentence in the explanation language, shown after answering (the meaning, or why the answer is right).
+- skill: a short reusable label in English for what the exercise practises, e.g. "vocabulary: food", "ser vs estar", "past tense".
+- If $language uses a non-Latin script and the learner is a beginner, add a romanization in parentheses after $language options and terms (also inside answer and tiles, consistently).
+- newWords: up to 8 useful words from the set the learner probably doesn't know yet: term in $language (with article or gender marker if the language has one) and meaning in the explanation language.
+- title: a 2 to 5 word English title for the set.
+- Plain text only in every field: no markdown, no tags.
+""".trim()
+
+    fun practiceRequest(state: AppState, language: String, count: Int, topic: String, dueWords: List<VocabItem>): String = buildString {
+        val course = state.course(language)
+        val p = state.profileFor(language)
+        appendLine("Language: $language${if (course.variety.isNotBlank()) " (${course.variety})" else ""}")
+        appendLine("Explanation language: ${state.settings.explanationLanguage.ifBlank { "English" }}")
+        appendLine("Learner level: ${p.level.ifBlank { course.startingLevel.ifBlank { "unknown" } + " (self-reported)" }}")
+        appendLine("Number of exercises: $count")
+        appendLine("Topic / focus: " + if (topic.isBlank() || topic == SURPRISE_TOPIC) "your choice, based on what they need" else topic)
+        if (p.memory.isNotBlank()) {
+            appendLine()
+            appendLine("About the learner:")
+            appendLine(p.memory.trim())
+        }
+        val mistakes = state.mistakesFor(language).sortedByDescending { it.count }.take(6)
+        if (mistakes.isNotEmpty()) {
+            appendLine()
+            appendLine("Recurring mistakes to target:")
+            mistakes.forEach { appendLine("- ${it.pattern}, e.g. \"${it.example}\" → \"${it.correction}\"") }
+        }
+        if (dueWords.isNotEmpty()) {
+            appendLine()
+            appendLine("Review words to recycle: " + dueWords.joinToString(", ") { "${it.spanish} (${it.english})" })
+        }
+        val known = state.vocabFor(language).takeLast(200)
+        if (known.isNotEmpty()) {
+            appendLine()
+            appendLine("Words already in their deck (don't list these in newWords): " + known.joinToString(", ") { it.spanish })
+        }
+    }.trim()
+
+    fun practiceSchema(): Map<String, Any> {
+        fun str() = mapOf("type" to "string")
+        fun strs() = mapOf("type" to "array", "items" to str())
+        fun obj(props: Map<String, Any>) = mapOf(
+            "type" to "object", "additionalProperties" to false,
+            "required" to props.keys.toList(), "properties" to props,
+        )
+        val pair = obj(linkedMapOf("term" to str(), "meaning" to str()))
+        val exercise = obj(linkedMapOf(
+            "type" to mapOf("type" to "string", "enum" to ExerciseType.all),
+            "instruction" to str(),
+            "prompt" to str(),
+            "audio" to str(),
+            "options" to strs(),
+            "answer" to str(),
+            "tiles" to strs(),
+            "pairs" to mapOf("type" to "array", "items" to pair),
+            "explanation" to str(),
+            "skill" to str(),
+        ))
+        return obj(linkedMapOf(
+            "title" to str(),
+            "exercises" to mapOf("type" to "array", "items" to exercise),
+            "newWords" to mapOf("type" to "array", "items" to pair),
+        ))
+    }
 }

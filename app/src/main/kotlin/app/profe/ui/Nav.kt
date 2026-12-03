@@ -39,7 +39,12 @@ private val tabs = listOf(
 fun NavHostController.openLessonFlow(app: ProfeApp) {
     val state = app.repo.state.value
     val active = state.activeCourse?.let { state.activeLesson(it.language) }
-    navigate(if (active != null) "lesson/${active.id}" else "survey") { launchSingleTop = true }
+    val route = when {
+        active == null -> "survey"
+        active.practice -> "practice/${active.id}"
+        else -> "lesson/${active.id}"
+    }
+    navigate(route) { launchSingleTop = true }
 }
 
 @Composable
@@ -98,7 +103,9 @@ fun ProfeNavHost(activity: MainActivity) {
             composable("survey") {
                 SurveyScreen(
                     onBack = { nav.popBackStack() },
-                    onStarted = { id -> nav.navigate("lesson/$id") { popUpTo("survey") { inclusive = true } } },
+                    onStarted = { id, practice ->
+                        nav.navigate(if (practice) "practice/$id" else "lesson/$id") { popUpTo("survey") { inclusive = true } }
+                    },
                 )
             }
             composable("lesson/{id}") { e ->
@@ -110,6 +117,14 @@ fun ProfeNavHost(activity: MainActivity) {
                         if (completed) nav.navigate("summary/$id") { popUpTo("home") }
                         else nav.popBackStack("home", inclusive = false)
                     },
+                )
+            }
+            composable("practice/{id}") { e ->
+                val id = e.arguments?.getString("id").orEmpty()
+                PracticeScreen(
+                    lessonId = id,
+                    onClose = { nav.popBackStack("home", inclusive = false) },
+                    onFinished = { nav.navigate("summary/$id") { popUpTo("home") } },
                 )
             }
             composable("summary/{id}") { e ->

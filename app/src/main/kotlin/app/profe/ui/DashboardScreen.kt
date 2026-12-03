@@ -146,7 +146,7 @@ fun DashboardScreen(onLesson: (String) -> Unit) {
                             Text(Stats.localDate(l.startedAt, zone).format(dayFmt), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                             Text(if (l.status == LessonStatus.ABANDONED) "unfinished" else "${l.minutes} min", style = MaterialTheme.typography.labelMedium)
                         }
-                        Text(l.topic, fontWeight = FontWeight.Medium)
+                        Text((if (l.practice) "🎯 " else if (l.guided) "🧩 " else "") + l.topic, fontWeight = FontWeight.Medium)
                         l.report?.let { Text(it.summary, style = MaterialTheme.typography.bodySmall, maxLines = 2) }
                     }
                 }

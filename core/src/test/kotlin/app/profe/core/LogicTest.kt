@@ -126,8 +126,9 @@ class LogicTest {
         repo.addMessage(l.id, ChatMessage(Speaker.STUDENT, "Hola", 6_000))
         repo.addMessage(l.id, ChatMessage(Speaker.TUTOR, "¡Hola!", 7_000))
         repo.store.update { it.copy(settings = it.settings.copy(courses = listOf(Course("Spanish")))) }
-        repo.startLesson(5, "x", voiceMode = false, language = "Spanish", guided = true)
+        repo.startLesson(5, "x", voiceMode = false, language = "Spanish", style = LessonStyle.GUIDED)
         assertTrue(store.state.value.course("Spanish").guided)
+        assertEquals(LessonStyle.GUIDED, store.state.value.course("Spanish").lastStyle)
         assertTrue(store.state.value.lessons.last().guided)
         repo.abandonLesson(store.state.value.lessons.last().id)
         val reloaded = ProfeStore(dir)

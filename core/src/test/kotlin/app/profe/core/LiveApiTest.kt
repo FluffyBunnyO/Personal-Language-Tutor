@@ -49,5 +49,8 @@ class LiveApiTest {
         val (info, lu) = client.lookup(model, "Spanish", "Mexican", "madrugar", "¿Te gusta madrugar los fines de semana?", "English")
         println("LOOKUP: $info\nUSAGE: $lu")
         assertTrue(info.translation.isNotBlank())
+        val (set, pu) = client.practiceSet(model, "Spanish", Prompts.practiceRequest(state, "Spanish", 8, "Comida", emptyList()))
+        println("PRACTICE: $set\nUSAGE: $pu")
+        assertTrue(set.exercises.size >= 3)
     }
 }

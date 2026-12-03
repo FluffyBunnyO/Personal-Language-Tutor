@@ -39,6 +39,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.profe.core.Languages
+import app.profe.core.LessonStyle
+import app.profe.core.Practice
 import app.profe.core.Prompts
 import app.profe.profe
 import kotlinx.coroutines.launch
@@ -50,7 +52,7 @@ private const val OTHER = "__other__"
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun SurveyScreen(onBack: () -> Unit, onStarted: (String) -> Unit) {
+fun SurveyScreen(onBack: () -> Unit, onStarted: (lessonId: String, practice: Boolean) -> Unit) {
     val app = LocalContext.current.profe
     val state = app.repo.state.value
     val lang = state.activeCourse?.language ?: return
@@ -62,9 +64,13 @@ fun SurveyScreen(onBack: () -> Unit, onStarted: (String) -> Unit) {
     var other by rememberSaveable { mutableStateOf("") }
     var voice by rememberSaveable { mutableStateOf(false) }
     val course = state.course(lang)
-    var guided by rememberSaveable {
-        mutableStateOf(course.guided || (state.completedFor(lang).isEmpty() && course.startingLevel == "Beginner"))
+    var style by rememberSaveable {
+        mutableStateOf(
+            if (course.style.isBlank() && !course.guided && state.completedFor(lang).isEmpty() && course.startingLevel == "Beginner") LessonStyle.GUIDED
+            else course.lastStyle
+        )
     }
+    val practice = style == LessonStyle.PRACTICE
     var starting by remember { mutableStateOf(false) }
 
     val chosenTopic = when (topic) {
@@ -87,19 +93,24 @@ fun SurveyScreen(onBack: () -> Unit, onStarted: (String) -> Unit) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 times.forEach { t -> FilterChip(selected = minutes == t, onClick = { minutes = t }, label = { Text("$t min") }) }
             }
+            if (practice) Text("About ${Practice.countFor(minutes)} exercises", style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(8.dp))
             Text("Lesson style", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !guided, onClick = { guided = false }, label = { Text("💬 Conversation") })
-                FilterChip(selected = guided, onClick = { guided = true }, label = { Text("🧩 Guided (multiple choice)") })
+                FilterChip(selected = style == LessonStyle.CONVERSATION, onClick = { style = LessonStyle.CONVERSATION }, label = { Text("💬 Conversation") })
+                FilterChip(selected = style == LessonStyle.GUIDED, onClick = { style = LessonStyle.GUIDED }, label = { Text("🧩 Guided chat") })
+                FilterChip(selected = practice, onClick = { style = LessonStyle.PRACTICE }, label = { Text("🎯 Practice set") })
             }
             Text(
-                if (guided) "For beginners: Profe explains in ${state.settings.explanationLanguage.ifBlank { "English" }}, teaches a little $lang at a time, and you answer by tapping options."
-                else "Chat freely in $lang, typing or speaking, with corrections as you go.",
+                when (style) {
+                    LessonStyle.GUIDED -> "For beginners: Profe explains in ${state.settings.explanationLanguage.ifBlank { "English" }}, teaches a little $lang at a time, and you answer by tapping options."
+                    LessonStyle.PRACTICE -> "Quick exercises: multiple choice, word tiles, matching, fill in the blank and listening, with instant feedback."
+                    else -> "Chat freely in $lang, typing or speaking, with corrections as you go."
+                },
                 style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(8.dp))
-            Text("What do you want to talk about?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(if (practice) "What should the exercises focus on?" else "What do you want to talk about?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 suggestions.forEach { s -> FilterChip(selected = topic == s, onClick = { topic = s }, label = { Text(s) }) }
                 FilterChip(selected = topic == Prompts.SURPRISE_TOPIC, onClick = { topic = Prompts.SURPRISE_TOPIC },
@@ -115,7 +126,7 @@ fun SurveyScreen(onBack: () -> Unit, onStarted: (String) -> Unit) {
                 )
             }
             Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!practice) Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("🎙️ Voice mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text("Hold the mic to speak; Profe reads replies aloud.", style = MaterialTheme.typography.bodySmall)
@@ -127,7 +138,7 @@ fun SurveyScreen(onBack: () -> Unit, onStarted: (String) -> Unit) {
             onClick = {
                 val t = chosenTopic ?: return@Button
                 starting = true
-                scope.launch { onStarted(app.repo.startLesson(minutes, t, voice, lang, guided).id) }
+                scope.launch { onStarted(app.repo.startLesson(minutes, t, voice && !practice, lang, style).id, practice) }
             },
             enabled = chosenTopic != null && !starting,
             modifier = Modifier.fillMaxWidth().padding(16.dp).height(56.dp),
