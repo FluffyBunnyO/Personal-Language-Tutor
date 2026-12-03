@@ -14,10 +14,19 @@ object TutorText {
     /** An option still streaming in (or a cut-off "<op"), hidden until complete. */
     private val partialOption = Regex("<opt[^\\n]*$|<(o(p(t)?)?)?$", RegexOption.IGNORE_CASE)
 
-    /** The answer options at the end of a guided-mode message. */
-    fun choices(raw: String): List<Choice> = optionTag.findAll(raw).map { m ->
-        Choice(plain(m.groupValues[2]).trim(), m.groupValues[1].isNotBlank())
-    }.filter { it.text.isNotEmpty() }.toList()
+    /**
+     * The answer options at the end of a guided-mode message. Options with the same text (ignoring case and
+     * punctuation) are merged into one, which is correct if any copy was marked correct: the tutor only ever
+     * sees the text of the answer, so two identical buttons must never be graded differently.
+     */
+    fun choices(raw: String): List<Choice> {
+        val parsed = optionTag.findAll(raw).map { m ->
+            Choice(plain(m.groupValues[2]).trim(), m.groupValues[1].isNotBlank())
+        }.filter { it.text.isNotEmpty() }.toList()
+        return parsed.groupBy { Practice.normalize(it.text) }.values.map { copies ->
+            copies.first().copy(correct = copies.any { it.correct })
+        }
+    }
 
     /** Message text without the answer options. */
     fun body(raw: String): String = raw.replace(optionTag, "").replace(partialOption, "").trimEnd()

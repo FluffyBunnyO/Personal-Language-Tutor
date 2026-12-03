@@ -15,6 +15,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import kotlinx.coroutines.launch
+import app.profe.core.Practice
 import app.profe.core.Prompts
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.rememberCoroutineScope
@@ -154,8 +155,8 @@ fun LessonScreen(lessonId: String, onBack: () -> Unit, onFinished: (completed: B
                 if (m.speaker == Speaker.TUTOR) prevTutor = m
                 else if (m.speaker == Speaker.STUDENT && prevTutor != null) {
                     val opts = TutorText.choices(prevTutor.text)
-                    val hit = opts.firstOrNull { it.text == m.text }
-                    if (hit != null && opts.any { it.correct }) put(m.at, hit.correct)
+                    val hits = opts.filter { Practice.same(it.text, m.text) }
+                    if (hits.isNotEmpty() && opts.any { it.correct }) put(m.at, hits.any { it.correct })
                 }
             }
         }

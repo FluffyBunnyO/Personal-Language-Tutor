@@ -70,4 +70,12 @@ class TutorTextTest {
         assertEquals("¿Qué es?", TutorText.plain("¿Qué es?\n<opt correct>el gato</opt>\n<opt>el pe"))
         assertEquals(emptyList(), TutorText.choices("Hola, ¿qué tal?"))
     }
+
+    @Test fun duplicateChoicesAreMerged() {
+        val msg = "¿Cómo se dice cat?\n<opt>el gato</opt>\n<opt>el perro</opt>\n<opt correct>El gato.</opt>\n<opt>la casa</opt>"
+        assertEquals(
+            listOf(TutorText.Choice("el gato", true), TutorText.Choice("el perro", false), TutorText.Choice("la casa", false)),
+            TutorText.choices(msg),
+        )
+    }
 }
